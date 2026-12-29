@@ -20,10 +20,13 @@ class Filters {
   Order order = Order.year;
 
   /// Whether any coin may be hidden. The order hides none, so it does not count and clearing keeps it.
-  bool get active => query.isNotEmpty || scope != Scope.all || show != Show.all || country != null || rarity != null;
-  void clear() { query = ''; scope = Scope.all; show = Show.all; country = null; rarity = null; }
+  bool get active => query.isNotEmpty || scope != Scope.all || show != Show.all || country != null || year != null || rarity != null;
+  void clear() { query = ''; scope = Scope.all; show = Show.all; country = null; year = null; rarity = null; }
 
   String? country;
+
+  /// The last year of a design made in several, which is the heading it goes under.
+  int? year;
 }
 
 String scopeName(Scope s) => switch (s) { Scope.all => t('Todas', 'All'), Scope.commemorative => t('Conmemorativas', 'Commemorative'), Scope.ordinary => t('Corrientes', 'Ordinary') };
@@ -63,8 +66,8 @@ class _HomeState extends State<Home> {
   final filters = Filters();
   int visit = 0;
 
-  void go(String? country, Show show, Scope scope) => setState(() {
-    filters..query = ''..country = country..show = show..scope = scope..rarity = null..order = Order.year;
+  void go(Show show, Scope scope, {String? country, int? year}) => setState(() {
+    filters..clear()..country = country..year = year..show = show..scope = scope..order = Order.year;
     visit++; tab = 0;
   });
 
@@ -121,7 +124,7 @@ class _ExplorerState extends State<Explorer> {
   Widget build(BuildContext context) {
     final s = widget.store, owned = widget.friend?.pieces ?? s.owned, friend = widget.friend != null;
     final countries = {for (final x in s.slots) x.coin.cc}.toList()..sort((a, b) => fold(countryName(a)).compareTo(fold(countryName(b))));
-    final list = s.slots.where((x) => (f.country == null || x.coin.cc == f.country) && x.inScope(f.scope) && x.shown(f.show, owned) && (f.rarity == null || rarity(x.mintage) == f.rarity) && x.matches(f.query)).toList();
+    final list = s.slots.where((x) => (f.country == null || x.coin.cc == f.country) && (f.year == null || x.years.last == f.year) && x.inScope(f.scope) && x.shown(f.show, owned) && (f.rarity == null || rarity(x.mintage) == f.rarity) && x.matches(f.query)).toList();
     final byYear = <int, List<Slot>>{};
     for (final x in list) { (byYear[x.years.last] ??= []).add(x); }
     final order = {for (final (i, c) in countries.indexed) c: i};
@@ -149,6 +152,7 @@ class _ExplorerState extends State<Explorer> {
         if (f.active) ActionChip(avatar: const Icon(Icons.filter_alt_off), label: Text(t('Borrar filtros', 'Clear filters')), onPressed: clear),
         choice<String?>(f.country == null ? t('País', 'Country') : '${flag(f.country!)} ${countryName(f.country!)}', f.country != null,
           [(null, t('Todos los países', 'All countries')), for (final c in countries) (c, '${flag(c)}  ${countryName(c)}')], (v) => f.country = v),
+        choice<int?>(f.year == null ? t('Año', 'Year') : '${f.year}', f.year != null, [(null, t('Todos los años', 'All years')), for (final y in {for (final x in s.slots) x.years.last}.toList()..sort((a, b) => b - a)) (y, '$y')], (v) => f.year = v),
         choice<Show>(f.show == Show.all ? (friend ? t('Tiene / Faltan', 'Owned / Missing') : t('Tengo / Faltan', 'Owned / Missing')) : showName(f.show, friend: friend), f.show != Show.all, [for (final v in Show.values) (v, showName(v, friend: friend))], (v) => f.show = v),
         choice<Scope>(f.scope == Scope.all ? t('Tipo', 'Type') : scopeName(f.scope), f.scope != Scope.all, [for (final v in Scope.values) (v, scopeName(v))], (v) => f.scope = v),
         choice<Rarity?>(f.rarity == null ? t('Rareza', 'Rarity') : rarityName(f.rarity!), f.rarity != null, [(null, t('Todas', 'All')), for (final r in Rarity.values) (r, '${rarityName(r)}  ·  ${rarityRange(r)}')], (v) => f.rarity = v),
@@ -229,13 +233,14 @@ Widget _bar(double v, {double height = 4}) => LinearProgressIndicator(value: v, 
 class CollectionView extends StatefulWidget {
   const CollectionView(this.store, this.go, {super.key});
   final Store store;
-  final void Function(String? country, Show show, Scope scope) go;
+  final void Function(Show show, Scope scope, {String? country, int? year}) go;
   @override
   State<CollectionView> createState() => _CollectionViewState();
 }
 
 class _CollectionViewState extends State<CollectionView> {
   Scope scope = Scope.commemorative;
+  bool byYear = false;
   @override
   Widget build(BuildContext context) {
     final owned = widget.store.owned, colors = Theme.of(context).colorScheme;
@@ -245,6 +250,14 @@ class _CollectionViewState extends State<CollectionView> {
     for (final s in list) { (groups[s.coin.cc] ??= []).add(s); }
     final countries = [for (final g in groups.entries) (g.key, Progress.of(g.value, owned))]
       ..sort((a, b) { final d = b.$2.fraction.compareTo(a.$2.fraction); return d != 0 ? d : fold(countryName(a.$1)).compareTo(fold(countryName(b.$1))); });
+    final ofYear = <int, List<Slot>>{};
+    for (final s in list) { (ofYear[s.years.last] ??= []).add(s); }
+    final years = [for (final g in ofYear.entries) (g.key, Progress.of(g.value, owned))]..sort((a, b) => b.$1 - a.$1);
+    Widget line(Widget mark, String? name, Progress p, VoidCallback open) => Padding(padding: const EdgeInsets.only(top: 8), child: _Box(onTap: open, child: Row(spacing: 12, children: [
+      mark,
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [if (name != null) Text(name, style: const TextStyle(fontWeight: FontWeight.w600)), _bar(p.fraction)])),
+      Text('${p.have}/${p.total}'),
+    ])));
     return ListView(padding: const EdgeInsets.all(16), children: [
       Wrap(spacing: 8, children: [for (final s in Scope.values) ChoiceChip(label: Text(scopeName(s)), selected: scope == s, showCheckmark: false, onSelected: (_) => setState(() => scope = s))]),
       const SizedBox(height: 8),
@@ -254,15 +267,17 @@ class _CollectionViewState extends State<CollectionView> {
         if (widget.store.prices.isNotEmpty && owned.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(
           t('Valor estimado de toda la colección: ', 'Estimated value of the whole collection: ') + euros(widget.store.worth.total) + (widget.store.worth.without == 0 ? '' : t(' · ${widget.store.worth.without} sin precio o sin estado', ' · ${widget.store.worth.without} without price or grade')))),
         Wrap(spacing: 8, children: [
-          ActionChip(label: Text(t('Me faltan ${number(total.total - total.have)}', 'Missing ${number(total.total - total.have)}')), onPressed: () => widget.go(null, Show.missing, scope)),
-          ActionChip(label: Text(t('Repetidas ${number(repeated)}', 'Repeated ${number(repeated)}')), onPressed: () => widget.go(null, Show.repeated, scope)),
+          ActionChip(label: Text(t('Me faltan ${number(total.total - total.have)}', 'Missing ${number(total.total - total.have)}')), onPressed: () => widget.go(Show.missing, scope)),
+          ActionChip(label: Text(t('Repetidas ${number(repeated)}', 'Repeated ${number(repeated)}')), onPressed: () => widget.go(Show.repeated, scope)),
         ]),
       ])),
-      for (final (cc, p) in countries) Padding(padding: const EdgeInsets.only(top: 8), child: _Box(onTap: () => widget.go(cc, Show.all, scope), child: Row(spacing: 12, children: [
-        Text(flag(cc), style: const TextStyle(fontSize: 24)),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [Text(countryName(cc), style: const TextStyle(fontWeight: FontWeight.w600)), _bar(p.fraction)])),
-        Text('${p.have}/${p.total}'),
-      ]))),
+      const SizedBox(height: 12),
+      SegmentedButton<bool>(showSelectedIcon: false, selected: {byYear}, onSelectionChanged: (v) => setState(() => byYear = v.first), segments: [
+        ButtonSegment(value: false, icon: const Icon(Icons.flag_outlined), label: Text(t('Por país', 'By country'))),
+        ButtonSegment(value: true, icon: const Icon(Icons.calendar_today), label: Text(t('Por año', 'By year'))),
+      ]),
+      if (byYear) for (final (y, p) in years) line(Text('$y', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)), null, p, () => widget.go(Show.all, scope, year: y))
+      else for (final (cc, p) in countries) line(Text(flag(cc), style: const TextStyle(fontSize: 24)), countryName(cc), p, () => widget.go(Show.all, scope, country: cc)),
     ]);
   }
 }

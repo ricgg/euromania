@@ -70,6 +70,20 @@ void main() {
     expect(find.text('Hasta 25.000'), findsOneWidget); expect(find.text('Más de 2.000.000'), findsOneWidget);
   });
 
+  testWidgets('the collection goes by country or by year, down to its coins', (tester) async {
+    final s = await pump(tester);
+    await s.add(s.coins.firstWhere((c) => c.id.startsWith('c-2024-cy')).id, 1);
+    await tester.tap(find.text('Mi colección')); await tester.pumpAndSettle();
+    expect(find.text('Chipre'), findsOneWidget); expect(find.text('1/9'), findsOneWidget);
+    await tester.tap(find.text('Por año')); await tester.pumpAndSettle();
+    expect(find.text('Chipre'), findsNothing);
+    final of2024 = s.slots.where((x) => x.coin.commemorative && x.years.last == 2024).length;
+    expect(find.text('1/$of2024'), findsOneWidget);
+    await tester.ensureVisible(find.text('1/$of2024')); await tester.pumpAndSettle();
+    await tester.tap(find.text('1/$of2024')); await tester.pumpAndSettle();
+    expect(find.textContaining('2024  ·  $of2024'), findsOneWidget); expect(find.text('Borrar filtros'), findsOneWidget);
+  });
+
   testWidgets('one button clears every filter', (tester) async {
     await pump(tester);
     Future<void> press(Finder f) async { await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }
