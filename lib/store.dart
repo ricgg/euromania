@@ -170,6 +170,9 @@ class Store extends ChangeNotifier {
     return c.owner;
   }
 
+  /// What is wrong with a key, or null when it works.
+  Future<Trouble?> tryKey(String key) async { try { await numista.check(key); return null; } on PriceException catch (e) { return e.trouble; } }
+
   Future<void> setNumistaKey(String v) async {
     numistaKey = v.trim();
     await (numistaKey.isEmpty ? _secrets.delete(key: 'numista') : _secrets.write(key: 'numista', value: numistaKey));

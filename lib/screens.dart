@@ -12,6 +12,7 @@ import 'item_page.dart';
 import 'items.dart';
 import 'live.dart';
 import 'nav_pill.dart';
+import 'numista_page.dart';
 import 'prices.dart';
 import 'stats.dart';
 import 'stats_page.dart';
@@ -112,6 +113,8 @@ class _HomeState extends State<Home> {
     );
   }
 }
+
+Future<void> _numista(BuildContext context, Store store) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => NumistaPage(store)));
 
 /// The margins of a tab's list, with room at the end for the floating bar.
 EdgeInsets _page(BuildContext c) => EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(c).bottom);
@@ -484,6 +487,8 @@ class _PriceBoxState extends State<PriceBox> {
   /// By hand, a price that is not due yet asks first.
   Future<void> _press() async {
     final s = widget.store, price = s.prices[widget.piece.key];
+    // The first time, how to get the key says more than that it is missing.
+    if (s.numistaKey.isEmpty) return _numista(context, s);
     if (price != null && !s.isStale(widget.piece)) {
       final yes = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
         icon: const Icon(Icons.schedule), title: Text(t('Este precio es reciente', 'This price is recent')),
@@ -741,18 +746,6 @@ class SettingsView extends StatelessWidget {
     if (v != null) await store.setRefreshDays(v);
   }
 
-  Future<void> _key(BuildContext context) async {
-    final field = TextEditingController();
-    final v = await showDialog<String>(context: context, builder: (c) => AlertDialog(
-      title: Text(t('Clave de Numista', 'Numista key')),
-      content: TextField(controller: field, autofocus: true, obscureText: true, autocorrect: false, enableSuggestions: false, decoration: InputDecoration(labelText: t('Pega aquí la clave', 'Paste the key here'))),
-      actions: [
-        if (store.numistaKey.isNotEmpty) TextButton(onPressed: () => Navigator.pop(c, ''), child: Text(t('Quitar', 'Remove'))),
-        TextButton(onPressed: () => Navigator.pop(c), child: Text(t('Cancelar', 'Cancel'))),
-        TextButton(onPressed: () { if (field.text.trim().isNotEmpty) Navigator.pop(c, field.text); }, child: Text(t('Guardar', 'Save'))),
-      ]));
-    if (v != null) await store.setNumistaKey(v);
-  }
 
   @override
   Widget build(BuildContext context) => ListView(padding: _page(context), children: [
@@ -771,11 +764,14 @@ class SettingsView extends StatelessWidget {
     ])),
     Text(t('Las demás se esconden en Explorar, Mi colección y Amigos. Si tienes alguna no se borra, y sigue contando en Analíticas.', 'The rest are hidden in Explore, Collection and Friends. Any you have are not deleted, and still count in Analytics.'), style: Theme.of(context).textTheme.bodySmall),
     const Divider(height: 32),
-    _title(context, t('Precios', 'Prices')), const SizedBox(height: 4),
-    Text(store.numistaKey.isEmpty ? t('Pega tu clave gratuita de Numista para ver el valor de cada moneda. Se guarda cifrada en este móvil.', 'Paste your free Numista key to see what each coin is worth. It is kept encrypted on this phone.')
+    Row(children: [Flexible(child: _title(context, t('Precios', 'Prices'))), IconButton(tooltip: t('Qué es Numista y cómo conseguir la clave', 'What Numista is and how to get the key'), icon: const Icon(Icons.info_outline), onPressed: () => _numista(context, store))]),
+    Text(store.numistaKey.isEmpty ? t('Para ver cuánto vale cada moneda hace falta una clave gratuita de Numista. Te explicamos cómo sacarla.', 'Seeing what each coin is worth takes a free Numista key. Here is how to get it.')
       : t('La clave de Numista está guardada en este móvil.', 'The Numista key is saved on this phone.')),
     const SizedBox(height: 8),
-    Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(onPressed: () => _key(context), icon: const Icon(Icons.key), label: Text(store.numistaKey.isEmpty ? t('Poner la clave', 'Add the key') : t('Cambiar o quitar la clave', 'Change or remove the key')))),
+    Wrap(spacing: 8, children: [
+      if (store.numistaKey.isEmpty) FilledButton.icon(onPressed: () => _numista(context, store), icon: const Icon(Icons.auto_stories), label: Text(t('Cómo conseguir la clave', 'How to get the key'))),
+      OutlinedButton.icon(onPressed: () => askNumistaKey(context, store), icon: const Icon(Icons.key), label: Text(store.numistaKey.isEmpty ? t('Ya la tengo', 'I have it') : t('Cambiar o quitar la clave', 'Change or remove the key'))),
+    ]),
     if (store.numistaKey.isNotEmpty) ...[
       const SizedBox(height: 12),
       Text(t('Peticiones a Numista este mes: ${number(store.requests)} de ${number(Numista.allowance)}', 'Requests to Numista this month: ${number(store.requests)} of ${number(Numista.allowance)}'), style: const TextStyle(fontWeight: FontWeight.bold)),

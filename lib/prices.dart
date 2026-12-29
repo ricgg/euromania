@@ -108,6 +108,9 @@ class Numista {
     return code.key;
   });
 
+  /// Throws when the key does not work. It asks for the shortest list there is.
+  Future<void> check(String key) => _get(key, '/object_types');
+
   /// The 2 euro coins of that country and year, the likeliest first.
   Future<List<Candidate>> candidates(String key, Coin c) => _read(() async {
     final kept = _searches['${c.cc} ${c.year} ${c.commemorative}'];

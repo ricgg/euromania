@@ -9,6 +9,7 @@ import 'package:euromania/prices.dart';
 import 'package:euromania/screens.dart';
 import 'package:euromania/stats_page.dart';
 import 'package:euromania/store.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
@@ -26,6 +27,12 @@ class MemoryStore extends Store {
   Scope visible = Scope.all;
   @override
   Future<void> setVisible(Scope v) async { visible = v; slots = [for (final s in slotsOf(coins, countBy)) if (s.inScope(v)) s]; notifyListeners(); }
+  Trouble? answer;
+  final tried = <String>[];
+  @override
+  Future<Trouble?> tryKey(String key) async { tried.add(key); return answer; }
+  @override
+  Future<void> setNumistaKey(String v) async { numistaKey = v; notifyListeners(); }
   @override
   int refreshDays = 15;
   @override
@@ -329,6 +336,25 @@ void main() {
     p = p.scrolled(106, 111); expect(p.compact, isTrue);
     p = p.scrolled(111, 105); expect(p.compact, isTrue); p = p.scrolled(105, 100); expect(p.compact, isFalse);
     expect(const PillState(compact: true, travel: 50).scrolled(40, 20).compact, isFalse, reason: 'near the top it is always open');
+  });
+
+  testWidgets('from a coin without a key to the guide, and a key is tried before it is kept', (tester) async {
+    for (final scale in [1.6, 1.0]) {
+      final s = await pump(tester, scale: scale), slot = s.slots.first;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (c) async => c.method == 'Clipboard.getData' ? {'text': ' abc123 '} : null);
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      Future<void> press(Finder f) async { await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pump(const Duration(milliseconds: 600)); await tester.pumpAndSettle(); }
+      await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: DetailPage(s, slot, null))); await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Ver precio'), 100, scrollable: find.byType(Scrollable).first); await press(find.text('Ver precio'));
+      expect(find.text('Precios con Numista'), findsOneWidget); expect(s.asked, isEmpty);
+      for (final (trouble, kept) in [(Trouble.badKey, ''), (Trouble.offline, 'abc123')]) {
+        s.answer = trouble;
+        await tester.scrollUntilVisible(find.text('Pegar mi clave'), 100, scrollable: find.byType(Scrollable).first); await press(find.text('Pegar mi clave'));
+        await press(find.text('Pegar')); await press(find.text('Guardar'));
+        expect(s.tried.last, 'abc123'); expect(s.numistaKey, kept);
+      }
+      await tester.scrollUntilVisible(find.textContaining('¿Y si no quiero'), 200, scrollable: find.byType(Scrollable).first);
+    }
   });
 
   testWidgets('one button clears every filter', (tester) async {
