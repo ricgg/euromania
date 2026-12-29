@@ -1,0 +1,160 @@
+"""Builds assets/catalogue.json from saved source pages.
+
+Usage: python tools/build_catalogue.py <folder>
+The folder holds ecb_<year>_<en|es>.html (European Central Bank, one page per year)
+and nat_<Name>.json (Wikipedia API, wikitext of "<Name> euro coins").
+Only facts and the ECB's texts are taken. No coin image is.
+"""
+import collections, html, json, os, re, sys, unicodedata
+
+SRC, OUT = sys.argv[1], os.path.join(os.path.dirname(__file__), "..", "assets", "catalogue.json")
+CC = {"Andorra": "AD", "Austria": "AT", "Belgium": "BE", "Bulgaria": "BG", "Croatia": "HR", "Cyprus": "CY", "Estonia": "EE",
+      "Finland": "FI", "France": "FR", "Germany": "DE", "Greece": "GR", "Ireland": "IE", "Italy": "IT", "Latvia": "LV",
+      "Lithuania": "LT", "Luxembourg": "LU", "Malta": "MT", "Monaco": "MC", "Netherlands": "NL", "The Netherlands": "NL",
+      "Nederland": "NL", "Portugal": "PT", "San Marino": "SM", "San_Marino": "SM", "Slovakia": "SK", "Slovenia": "SI",
+      "Spain": "ES", "Vatican": "VA", "Vatican City": "VA"}
+NAT = {"Andorran": "AD", "Austrian": "AT", "Belgian": "BE", "Bulgarian": "BG", "Croatian": "HR", "Cypriot": "CY", "Dutch": "NL",
+       "Estonian": "EE", "Finnish": "FI", "French": "FR", "German": "DE", "Greek": "GR", "Irish": "IE", "Italian": "IT",
+       "Latvian": "LV", "Lithuanian": "LT", "Luxembourgish": "LU", "Maltese": "MT", "Monégasque": "MC", "Portuguese": "PT",
+       "Sammarinese": "SM", "Slovak": "SK", "Slovenian": "SI", "Spanish": "ES", "Vatican": "VA"}
+# First year of every national-side design used on the ordinary 2 euro coin.
+SERIES = {"ES": [1999, 2010, 2015], "BE": [1999, 2008, 2009, 2014], "NL": [1999, 2014], "MC": [2001, 2006, 2025],
+          "VA": [2002, 2005, 2006, 2014, 2017, 2026], "FI": [1999, 2007], "FR": [1999, 2022], "SM": [2002, 2017], "LU": [2002, 2026]}
+MINTS = {"DE": ["A", "D", "F", "G", "J"]}
+JOINT = {2007, 2009, 2012, 2015, 2022}
+# The ECB's Spanish page lacks these; translated here.
+ES_EXTRA = {"Sustainable development": "Desarrollo sostenible", "35 years of German unity": "35 años de la unidad alemana", "Sēlija": "Sēlija"}
+# The ECB page leaves this one without a title; the wording is from the coin's subject.
+NO_TITLE = {(2023, "Luxembourg"): ("25th anniversary of the admission of Grand Duke Henri as a member of the International Olympic Committee",
+                                   "25º aniversario del ingreso del Gran Duque Enrique en el Comité Olímpico Internacional")}
+# Joint issues whose picture is not named after its country on the ECB page.
+JOINT_EXTRA = {2022: ["DE"]}
+MOTIFS = [
+    ("sport", r"olymp|football|sport|champion|athlet|cycling|tour de france|paralymp|games|ski"),
+    ("music", r"music|compos|opera|song|singer|violin|verdi|puccini|sibelius|mozart|orchestra|choir"),
+    ("book", r"writer|poet|literat|book|novel|language|author|dante|shakespeare|library|press|pinocchio|philosoph|constitution|treaty|declaration|parliament|law\b|charter"),
+    ("science", r"scien|physic|chemi|astronom|galile|copernic|medic|doctor|vaccin|research|curie|space|hospital|health|covid|blood"),
+    ("art", r"paint|artist|sculpt|leonardo|michelangelo|raphael|caravaggio|bernini|architect|museum|art\b|culture|giotto|donatello|perugino|canova"),
+    ("nature", r"tree|forest|nature|flower|environment|climate|biodivers|park|landscape|garden|agricultur|cereal|milk|wine|honey"),
+    ("animal", r"bird|stork|swan|bear|wolf|lynx|dolphin|horse|cow|bee\b|seal|animal|swallow|marten|hedgehog|elk"),
+    ("ship", r"ship|sail|navy|navigat|sea\b|maritime|voyage|port\b|ocean|lighthouse|circumnavig"),
+    ("church", r"church|cathedral|pope|saint|\bst\.?\b|abbey|monast|basilica|papal|christ|holy|jubilee|families|pontific|temple|sede"),
+    ("castle", r"castle|fortress|palace|tower|bridge|gate|wall|city|town|village|aqueduct|alhambra|old |mosque|unesco|heritage|capital|bundesl|federal state"),
+    ("people", r"women|woman|child|youth|people|famil|volunt|rights|erasmus|student|school|universit|educat|police|army|carabin|soldier|war\b|peace|resist"),
+    ("crown", r"king|queen|duke|duchess|prince|royal|wedding|throne|monarch|reign|birthday|dynast|grand duchy"),
+    ("flag", r"flag|independ|republic|union\b|unification|unity|accession|presidency|council|euro\b|state"),
+]
+warn = []
+clean = lambda s: re.sub(r"\s+", " ", html.unescape(re.sub("<[^>]+>", " ", s))).strip()
+def slug(s):
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:48].strip("-")
+def motif(title, desc):
+    # Boilerplate about the ring, the engraver and the mint says nothing about the subject.
+    desc = " ".join(x for x in re.split(r"(?<=[.;])\s", desc) if not re.search(r"ring|initial|mint|engrav|inscri|outer|designer|artist", x, re.I))
+    for text in (title, desc):
+        for name, rx in MOTIFS:
+            if re.search(r"\b(?:%s)" % rx, text, re.I): return name
+    return "star"
+def volume(s):
+    m = re.search(r"([\d][\d\s,.]*)\s*(million)?", s)
+    if not m: return None
+    n = m[1].strip()
+    if m[2]: return round(float(n.replace(",", ".")) * 1e6)
+    return int(re.sub(r"\D", "", n))
+def fields(ps):
+    r = {}
+    for p in ps:
+        k, _, v = p.partition(":")
+        k = k.strip().lower()
+        for key, rx in (("title", r"feature|motivo|tema"), ("desc", "descri"), ("vol", r"issuing volume|volumen"), ("date", r"issuing date|fecha")):
+            if re.match(rx, k) and v.strip(): r[key] = v.strip()
+    return r
+def boxes(y, lang):
+    r = collections.OrderedDict()
+    for b in re.split(r'<div class="box">', open(f"{SRC}/ecb_{y}_{lang}.html", encoding="utf-8").read())[1:]:
+        m = re.search(r"<h3[^>]*>(.*?)</h3>(.*)", b, re.S)
+        if m:
+            imgs = tuple(sorted(set(re.findall(r'src="(comm_[^"]+)"', b))))
+            r[imgs] = (clean(m[1]), fields([clean(p) for p in re.findall(r"<p[^>]*>(.*?)</p>", m[2], re.S)]))
+    return r
+
+coins, seen, pictures = [], set(), {}
+def add(c):
+    base, n = c["id"], 2
+    while c["id"] in seen: c["id"] = f"{base}-{n}"; n += 1
+    if "pic" in c: pictures[c["id"]] = c.pop("pic")
+    seen.add(c["id"]); coins.append({k: v for k, v in c.items() if v not in (None, False, "")})
+
+for y in range(2004, 2027):
+    en, es = boxes(y, "en"), boxes(y, "es")
+    for imgs, (country, e) in en.items():
+        s = es.get(imgs, ("", {}))[1]
+        if len(imgs) > 1:
+            assert y in JOINT, (y, country)
+            ccs = {CC[country]}
+            for i in imgs:
+                m = re.match(r"(?:joint_comm_\d+_)?([A-Za-z_]+?)1?\.jpg$", i.split("/")[-1])
+                if m and m[1] in CC: ccs.add(CC[m[1]])
+            targets = sorted(ccs | set(JOINT_EXTRA.get(y, [])))
+        else: targets = [CC[country]]
+        title = e.get("title")
+        if not title:
+            title, s["title"] = NO_TITLE[(y, country)]
+        s.setdefault("title", ES_EXTRA.get(title))
+        if not s["title"]: warn.append(f"no Spanish: {y} {country}: {title}")
+        vol = None if len(imgs) > 1 else volume(e.get("vol", ""))
+        if len(imgs) == 1 and (vol is None or not 5000 <= vol <= 60_000_000): warn.append(f"volume {vol}: {y} {country} {title} {e.get('vol')}")
+        def picture(cc):
+            if len(imgs) == 1: return imgs[0]
+            own = [i for i in imgs if (m := re.match(r"(?:joint_comm_\d+_)?([A-Za-z_]+?)1?\.jpg$", i.split("/")[-1])) and CC.get(m[1]) == cc]
+            return own[0] if own else next((i for i in imgs if "0445-23r" in i), None) if cc == "DE" else None
+        for cc in targets:
+            add(dict(pic=picture(cc), id=f"c-{y}-{cc.lower()}-{slug(title)}", cc=cc, year=y, kind="joint" if len(imgs) > 1 else "comm", es=s.get("title"), en=title,
+                     descEs=s.get("desc"), descEn=e.get("desc"), mintage=vol, dateEs=s.get("date"), dateEn=e.get("date"),
+                     mints=MINTS.get(cc), motif="flag" if len(imgs) > 1 else motif(title, e.get("desc", ""))))
+        if len(imgs) > 1: print("joint", y, len(targets), targets)
+
+def cells(row):
+    out = []
+    for line in row.split("\n"):
+        line = line.strip()
+        if line[:1] in "!|" and line: out += re.split(r"\|\||!!", line[1:])
+    return [c.strip().lstrip("|").strip() for c in out]
+last = {}
+for name, cc in NAT.items():
+    t = json.load(open(f"{SRC}/nat_{name}.json", encoding="utf-8"))["parse"]["wikitext"]["*"]
+    t = re.sub(r"<ref[^>]*/>|<ref.*?</ref>|<!--.*?-->", "", t, flags=re.S)
+    got = {}
+    for tab in re.findall(r"\{\|.*?\n\|\}", t, re.S):
+        rows = [cells(r) for r in re.split(r"\n\|-[^\n]*", tab[tab.index("\n"):])]
+        head = next((r for r in rows if any(re.search(r"€\s*2[.,]00", c) for c in r)), None)
+        if not head: continue
+        col = next(i for i, c in enumerate(head) if re.search(r"€\s*2[.,]00", c))
+        for r in rows:
+            m = r and re.match(r"(?:\D*\|)?\s*'*((?:19|20)\d\d)'*\s*([ADFGJ])?$", r[0])
+            if not m or len(r) <= col: continue
+            raw = r[col]; val = raw.replace("'", "").strip()
+            if not val or re.search(r"n/a|^[—–-]$", val, re.I): continue
+            sets = "'''" in raw or val.lower() == "s"
+            num = re.sub(r"[^\d.]" if cc == "DE" else r"\D", "", re.sub(r"\{\{.*?\}\}|<.*?>", "", val))
+            n = None if val.lower() == "s" or not num else round(float(num) * 1e6) if cc == "DE" else int(num)
+            if n is None and val.lower() != "s": warn.append(f"cell {cc} {m[1]}: {raw}"); continue
+            if n == 0: continue
+            got.setdefault(int(m[1]), {})[m[2] or ""] = (n, sets)
+    for y, by in sorted(got.items()):
+        starts = [s for s in SERIES.get(cc, [min(got)]) if s <= y]
+        if not starts: warn.append(f"series {cc} {y}"); starts = [y]
+        known = [n for n, _ in by.values() if n]
+        add(dict(id=f"r-{cc.lower()}-{y}", cc=cc, year=y, kind="reg", series=max(starts), mintage=sum(known) if len(known) == len(by) else None,
+                 setsOnly=all(s for _, s in by.values()), mints=[m for m in by if m] or None,
+                 byMint={m: n for m, (n, _) in by.items() if m and n} or None, motif="crown"))
+    last[cc] = (min(got), max(got), len(got)) if got else None
+# Issued, but missing from the tables: no mintage is claimed for them.
+add(dict(id="r-bg-2026", cc="BG", year=2026, kind="reg", series=2026, motif="crown"))
+add(dict(id="r-va-2005-john-paul-ii", cc="VA", year=2005, kind="reg", series=2002, setsOnly=True, motif="crown"))
+json.dump({k: v for k, v in pictures.items() if v}, open(os.path.join(os.path.dirname(__file__), "pictures.json"), "w", encoding="utf-8", newline="\n"), indent=0)
+coins.sort(key=lambda c: (c["year"], c["cc"], c["id"]))
+json.dump(dict(version=1, updated="2026-12-29", coins=coins), open(OUT, "w", encoding="utf-8", newline="\n"), ensure_ascii=False, separators=(",", ":"))
+print(collections.Counter(c["kind"] for c in coins), len(coins), os.path.getsize(OUT)); print("ordinary years", last)
+print(collections.Counter(c["motif"] for c in coins if c["kind"] == "comm")); print(*warn, sep="\n")

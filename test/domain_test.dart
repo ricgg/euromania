@@ -1,0 +1,61 @@
+import 'dart:io';
+
+import 'package:euromania/domain.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  final coins = parseCatalogue(File('assets/catalogue.json').readAsStringSync());
+  final german = coins.firstWhere((c) => c.cc == 'DE' && c.kind == 'comm');
+  final spanish = coins.where((c) => c.cc == 'ES' && !c.commemorative).toList();
+
+  test('the catalogue is sound', () {
+    expect({for (final c in coins) c.id}.length, coins.length);
+    expect({for (final c in coins) c.cc}.length, 25);
+    for (final c in coins) {
+      expect(countryName(c.cc), isNot(c.cc));
+      expect(c.year, inInclusiveRange(1999, 2026));
+      expect(c.mintage ?? 1, greaterThan(0));
+      if (c.commemorative) { expect(c.es, isNotEmpty, reason: c.id); expect(c.en, isNotEmpty); } else { expect(c.series, isNotNull, reason: c.id); }
+    }
+    expect({for (final y in [2007, 2009, 2012, 2015, 2022]) y: coins.where((c) => c.kind == 'joint' && c.year == y).length}, {2007: 13, 2009: 16, 2012: 18, 2015: 19, 2022: 19});
+  });
+
+  test('one German mint fills the design but only one of the five mint gaps', () {
+    final owned = {Piece(german, 'D').key: 1};
+    final a = Progress.of(slotsOf([german], CountBy.design), owned), b = Progress.of(slotsOf([german], CountBy.yearAndMint), owned);
+    expect((a.have, a.total), (1, 1)); expect((b.have, b.total), (1, 5));
+  });
+
+  test('ordinary coins group by national side', () => expect(slotsOf(spanish, CountBy.design).map((s) => s.years.first), [1999, 2010, 2015]));
+
+  test('both ways of counting cover the same pieces', () {
+    List<String> keys(CountBy by) => [for (final s in slotsOf(coins, by)) for (final p in s.pieces) p.key]..sort();
+    expect(keys(CountBy.design), keys(CountBy.yearAndMint));
+    expect(keys(CountBy.design).toSet().length, keys(CountBy.design).length);
+  });
+
+  test('different years of a design are not repeated', () {
+    final s = slotsOf(spanish, CountBy.design).first, a = s.pieces[0].key, b = s.pieces[1].key;
+    expect(s.shown(Show.repeated, {a: 1, b: 1}), isFalse);
+    expect(s.shown(Show.repeated, {a: 2}), isTrue);
+    expect(s.shown(Show.missing, {}), isTrue);
+  });
+
+  test('search ignores accents and word order', () {
+    final s = Slot('x', [const Piece(Coin(id: 'x', cc: 'ES', year: 2010, kind: 'comm', es: 'Mezquita de Córdoba', en: 'Mosque'), '')]);
+    expect(s.matches('2010 cordoba'), isTrue); expect(s.matches(''), isTrue); expect(s.matches('cordoba 2011'), isFalse);
+  });
+
+  test('rarity follows mintage', () { expect(rarity(7000), Rarity.veryRare); expect(rarity(30000000), Rarity.common); expect(rarity(null), isNull); });
+
+  test('a shared collection survives the trip', () {
+    final c = SharedCollection.decode(SharedCollection(owner: 'Ana', ownerId: 'id', sentAt: 5, pieces: {'a': 2}).encode())!;
+    expect((c.owner, c.ownerId, c.sentAt), ('Ana', 'id', 5)); expect(c.pieces, {'a': 2});
+  });
+
+  test('strange files are refused or cleaned', () {
+    for (final bad in ['hello', '{}', '[]', 'null', '{"format":"euromania-collection","version":1}', 'x' * (SharedCollection.maxBytes + 1)]) { expect(SharedCollection.decode(bad), isNull); }
+    final c = SharedCollection.decode(SharedCollection(owner: '\u0000${'a' * 99}', ownerId: 'id', sentAt: 0, pieces: {'a': -1, 'b': 5000, 'c': 1}).encode())!;
+    expect(c.owner.length, 40); expect(c.pieces, {'c': 1});
+  });
+}

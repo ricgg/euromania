@@ -1,0 +1,183 @@
+import 'dart:convert';
+import 'dart:ui' show PlatformDispatcher;
+
+import 'package:intl/intl.dart';
+
+/// Set only by tests; otherwise the phone's language decides.
+String? languageForTests;
+
+bool get isEnglish => (languageForTests ?? PlatformDispatcher.instance.locale.languageCode) != 'es';
+
+/// Every text on screen goes through here, in both languages.
+String t(String es, String en) => isEnglish ? en : es;
+
+String number(int n) => NumberFormat.decimalPattern(isEnglish ? 'en' : 'es').format(n);
+
+/// One issue: a country, a year and a design.
+/// [kind] is "comm", "joint" (issued by every euro country) or "reg" (ordinary).
+class Coin {
+  const Coin({
+    required this.id, required this.cc, required this.year, required this.kind, this.es, this.en, this.descEs, this.descEn,
+    this.mintage, this.dateEs, this.dateEn, this.mints = const [], this.byMint = const {}, this.setsOnly = false, this.series, this.motif = 'star',
+  });
+
+  factory Coin.fromJson(Map<String, dynamic> j) => Coin(
+    id: j['id'], cc: j['cc'], year: j['year'], kind: j['kind'], es: j['es'], en: j['en'], descEs: j['descEs'], descEn: j['descEn'],
+    mintage: j['mintage'], dateEs: j['dateEs'], dateEn: j['dateEn'], mints: List<String>.from(j['mints'] ?? const []),
+    byMint: Map<String, int>.from(j['byMint'] ?? const {}), setsOnly: j['setsOnly'] ?? false, series: j['series'], motif: j['motif'] ?? 'star',
+  );
+
+  final String id, cc, kind, motif;
+  final int year;
+  final String? es, en, descEs, descEn, dateEs, dateEn;
+  final int? mintage;
+  final List<String> mints;
+  final Map<String, int> byMint;
+  final bool setsOnly;
+
+  /// Ordinary coins only: the first year of the design it carries.
+  final int? series;
+
+  /// The name of its picture: ordinary coins share one for each design.
+  String get picture => kind == 'reg' ? 'r-${cc.toLowerCase()}-$series' : id;
+  bool get commemorative => kind != 'reg';
+  String get title => (isEnglish ? en : es ?? en) ?? t('Moneda corriente', 'Ordinary coin');
+  String? get description => isEnglish ? descEn : descEs ?? descEn;
+  String? get issued => isEnglish ? dateEn : dateEs ?? dateEn;
+}
+
+List<Coin> parseCatalogue(String text) => [for (final c in jsonDecode(text)['coins']) Coin.fromJson(c)];
+
+/// What a collector can physically hold: a coin from one mint.
+/// [mint] is empty where the catalogue has a single one.
+class Piece {
+  const Piece(this.coin, this.mint);
+  final Coin coin;
+  final String mint;
+  String get key => mint.isEmpty ? coin.id : '${coin.id}@$mint';
+  int? get mintage => mint.isEmpty ? coin.mintage : coin.byMint[mint];
+}
+
+enum CountBy { design, yearAndMint }
+
+enum Scope { all, commemorative, ordinary }
+
+enum Show { all, owned, missing, repeated }
+
+/// One gap in the album. By design it accepts any of several pieces; by year and mint, exactly one.
+class Slot {
+  Slot(this.key, this.pieces);
+  final String key;
+  final List<Piece> pieces;
+
+  Coin get coin => pieces.first.coin;
+  late final List<int> years = ({for (final p in pieces) p.coin.year}.toList()..sort());
+  String get yearLabel => years.length == 1 ? '${years.first}' : '${years.first}–${years.last}';
+  late final String _text = fold('${countryName(coin.cc)} ${coin.es ?? ''} ${coin.en ?? ''} ${years.join(' ')}');
+
+  int count(Map<String, int> owned) => pieces.fold(0, (n, p) => n + (owned[p.key] ?? 0));
+
+  bool inScope(Scope s) => s == Scope.all || (s == Scope.commemorative) == coin.commemorative;
+
+  bool shown(Show show, Map<String, int> owned) => switch (show) {
+    Show.all => true,
+    Show.owned => count(owned) > 0,
+    Show.missing => count(owned) == 0,
+    // Two different years of one design are not duplicates: only the same piece twice is.
+    Show.repeated => pieces.any((p) => (owned[p.key] ?? 0) > 1),
+  };
+
+  /// Every word must appear somewhere: country, year or subject, in either language and without accents.
+  bool matches(String query) => fold(query).split(' ').every(_text.contains);
+}
+
+const _accents = {
+  'á': 'a', 'à': 'a', 'â': 'a', 'ä': 'a', 'ã': 'a', 'å': 'a', 'ā': 'a', 'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e', 'ē': 'e', 'ė': 'e',
+  'í': 'i', 'ì': 'i', 'î': 'i', 'ï': 'i', 'ī': 'i', 'ó': 'o', 'ò': 'o', 'ô': 'o', 'ö': 'o', 'õ': 'o', 'ú': 'u', 'ù': 'u', 'û': 'u',
+  'ü': 'u', 'ū': 'u', 'ñ': 'n', 'ç': 'c', 'č': 'c', 'ć': 'c', 'š': 's', 'ž': 'z', 'ľ': 'l', 'ý': 'y', 'ř': 'r', 'ď': 'd', 'ť': 't',
+};
+String fold(String s) => s.toLowerCase().split('').map((c) => _accents[c] ?? c).join();
+
+List<Piece> piecesOf(Iterable<Coin> coins) =>
+    [for (final c in coins) if (c.mints.isEmpty) Piece(c, '') else for (final m in c.mints) Piece(c, m)];
+
+List<Slot> slotsOf(Iterable<Coin> coins, CountBy by) {
+  final pieces = piecesOf(coins);
+  if (by == CountBy.yearAndMint) return [for (final p in pieces) Slot(p.key, [p])];
+  final groups = <String, List<Piece>>{};
+  for (final p in pieces) {
+    (groups[p.coin.commemorative ? p.coin.id : 'r-${p.coin.cc}-series-${p.coin.series}'] ??= []).add(p);
+  }
+  return [for (final g in groups.entries) Slot(g.key, g.value)];
+}
+
+class Progress {
+  Progress(this.have, this.total);
+  Progress.of(Iterable<Slot> slots, Map<String, int> owned) : this(slots.where((s) => s.count(owned) > 0).length, slots.length);
+  final int have, total;
+  double get fraction => total == 0 ? 0 : have / total;
+}
+
+enum Rarity { veryRare, rare, scarce, uncommon, common }
+
+/// From the mintage alone: a guide, not a price.
+Rarity? rarity(int? mintage) => switch (mintage) {
+  null => null,
+  <= 25000 => Rarity.veryRare,
+  <= 120000 => Rarity.rare,
+  <= 500000 => Rarity.scarce,
+  <= 2000000 => Rarity.uncommon,
+  _ => Rarity.common,
+};
+
+String rarityName(Rarity r) => switch (r) {
+  Rarity.veryRare => t('Muy rara', 'Very rare'),
+  Rarity.rare => t('Rara', 'Rare'),
+  Rarity.scarce => t('Escasa', 'Scarce'),
+  Rarity.uncommon => t('Poco común', 'Uncommon'),
+  Rarity.common => t('Común', 'Common'),
+};
+
+const _countries = {
+  'AD': ('Andorra', 'Andorra'), 'AT': ('Austria', 'Austria'), 'BE': ('Bélgica', 'Belgium'), 'BG': ('Bulgaria', 'Bulgaria'),
+  'CY': ('Chipre', 'Cyprus'), 'DE': ('Alemania', 'Germany'), 'EE': ('Estonia', 'Estonia'), 'ES': ('España', 'Spain'),
+  'FI': ('Finlandia', 'Finland'), 'FR': ('Francia', 'France'), 'GR': ('Grecia', 'Greece'), 'HR': ('Croacia', 'Croatia'),
+  'IE': ('Irlanda', 'Ireland'), 'IT': ('Italia', 'Italy'), 'LT': ('Lituania', 'Lithuania'), 'LU': ('Luxemburgo', 'Luxembourg'),
+  'LV': ('Letonia', 'Latvia'), 'MC': ('Mónaco', 'Monaco'), 'MT': ('Malta', 'Malta'), 'NL': ('Países Bajos', 'Netherlands'),
+  'PT': ('Portugal', 'Portugal'), 'SI': ('Eslovenia', 'Slovenia'), 'SK': ('Eslovaquia', 'Slovakia'), 'SM': ('San Marino', 'San Marino'),
+  'VA': ('Vaticano', 'Vatican City'),
+};
+String countryName(String cc) => _countries[cc] == null ? cc : t(_countries[cc]!.$1, _countries[cc]!.$2);
+String flag(String cc) => String.fromCharCodes(cc.codeUnits.map((c) => 0x1F1E6 + c - 65));
+
+/// The file a collector sends to a friend: which pieces they have. No photos.
+class SharedCollection {
+  SharedCollection({required this.owner, required this.ownerId, required this.sentAt, required this.pieces});
+  static const format = 'euromania-collection', maxBytes = 1000000;
+  final String owner;
+
+  /// The same in every file one person sends, so a newer one replaces the older.
+  final String ownerId;
+  final int sentAt;
+  final Map<String, int> pieces;
+
+  String encode() => jsonEncode({'format': format, 'version': 1, 'owner': owner, 'ownerId': ownerId, 'sentAt': sentAt, 'pieces': pieces});
+
+  /// Null when the text is not one of our files. It comes from outside, so nothing in it is trusted.
+  static SharedCollection? decode(String text) {
+    if (text.length > maxBytes) return null;
+    try {
+      final j = jsonDecode(text);
+      if (j is! Map || j['format'] != format || j['version'] != 1) return null;
+      final id = j['ownerId'] as String, sent = j['sentAt'] as int, pieces = j['pieces'] as Map;
+      if (id.trim().isEmpty || sent < 0 || sent > 8640000000000000) return null;
+      final name = (j['owner'] as String).replaceAll(RegExp(r'[\x00-\x1f\x7f]'), '').trim();
+      return SharedCollection(
+        owner: name.isEmpty ? '?' : String.fromCharCodes(name.runes.take(40)),
+        ownerId: id.length > 64 ? id.substring(0, 64) : id,
+        sentAt: sent,
+        pieces: {for (final e in pieces.entries) if (e.key is String && (e.key as String).length <= 100 && e.value is int && e.value > 0 && e.value < 1000) e.key as String: e.value as int},
+      );
+    } on FormatException { return null; } on TypeError { return null; }
+  }
+}
