@@ -77,6 +77,7 @@ class Store extends ChangeNotifier {
     europe = Europe.parse(await rootBundle.loadString('assets/europe.json', cache: false));
     pictures = {for (final a in (await AssetManifest.loadFromAssetBundle(rootBundle)).listAssets()) if (a.startsWith('assets/coins/') && a.endsWith('.webp')) a};
     items = {for (final r in await _db.query('item', orderBy: 'added')) r['id'] as String: Item.fromRow(r)};
+    for (final i in [...items.values]) { if (i.number == 0) { final n = i.copyWith(number: takeNumber(i.piece)); items[i.id] = n; await write(n); } }
     prices = {for (final r in await _db.query('price')) r['piece'] as String: Price(r['typeId'] as int, r['title'] as String,
       {for (final e in (jsonDecode(r['prices'] as String) as Map).entries) e.key as String: (e.value as num).toDouble()}, DateTime.fromMillisecondsSinceEpoch(r['at'] as int), issueId: r['issueId'] as int?)};
     for (final r in await _db.query('price_log', orderBy: 'at')) {
@@ -121,10 +122,39 @@ class Store extends ChangeNotifier {
   Future<void> write(Item i) => _db.insert('item', i.toRow(), conflictAlgorithm: ConflictAlgorithm.replace);
 
   Future<Item> addItem(String piece) async {
-    final i = Item(newId(), piece, DateTime.now().millisecondsSinceEpoch);
+    final i = Item(newId(), piece, DateTime.now().millisecondsSinceEpoch, number: takeNumber(piece));
     await save(i);
     return i;
   }
+
+  /// The next number for a coin like that. The last one given is remembered, so that of a coin that left does not come back on another.
+  @protected
+  int takeNumber(String piece) {
+    final key = 'number ${pieceOf(piece)?.code ?? piece}', n = (_prefs.getInt(key) ?? 0) + 1;
+    unawaited(_prefs.setInt(key, n));
+    return n;
+  }
+
+  /// "2023 DE J #2".
+  String nameOf(Item i) => '${pieceOf(i.piece)?.code ?? i.piece} #${i.number}';
+
+  /// Says it is another year or mint than was thought. With another name, it takes a number of that name.
+  Future<void> changePiece(String id, String piece) async {
+    final i = items[id];
+    if (i == null || i.piece == piece) return;
+    final same = pieceOf(i.piece)?.code == pieceOf(piece)?.code;
+    await save(i.copyWith(piece: piece, number: same ? i.number : takeNumber(piece)));
+  }
+
+  /// Whether each coin has its own details, or only how many there are is kept. Those written before are not lost either way.
+  bool get profiles => _prefs.getBool('profiles') ?? true;
+  Future<void> setProfiles(bool v) async { await _prefs.setBool('profiles', v); notifyListeners(); }
+
+  /// The coin as it is valued. When only quantities are kept nobody is asked for a condition, so it is taken as circulated, the least it can be.
+  Item valued(Item i) => profiles || i.grade.isNotEmpty ? i : i.copyWith(grade: 'C');
+
+  /// Which one goes when there is one fewer: the newest without details, or else the newest.
+  Item? lastOf(String piece) { final l = itemsOf(piece); return l.where((i) => i.blank).lastOrNull ?? l.lastOrNull; }
 
   Future<void> deleteItem(String id) async {
     final i = items.remove(id);
@@ -329,7 +359,7 @@ class Store extends ChangeNotifier {
   /// The potential value of the collection, and how many coins count only as their 2 euros for want of a price or a condition.
   ({double total, int without}) get worth {
     var total = 0.0, without = 0;
-    for (final i in items.values) {
+    for (final i in items.values.map(valued)) {
       if (prices[i.piece]?.worth(i.grade) == null) without++;
       total += potentialOf(prices[i.piece]?.byGrade, i.grade);
     }

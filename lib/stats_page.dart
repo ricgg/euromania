@@ -8,8 +8,8 @@ import 'domain.dart';
 import 'europe_map.dart';
 import 'full_chart_page.dart';
 import 'gaps_page.dart';
-import 'item_page.dart';
 import 'items.dart';
+import 'screens.dart';
 import 'stats.dart';
 import 'store.dart';
 
@@ -51,7 +51,7 @@ class _StatsPageState extends State<StatsPage> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(t('Analíticas', 'Analytics'))),
     body: SafeArea(child: ListenableBuilder(listenable: widget.store, builder: (context, _) {
-      final s = widget.store, items = s.items.values.toList(), text = Theme.of(context).textTheme, ink = _Ink(context);
+      final s = widget.store, items = s.items.values.map(s.valued).toList(), text = Theme.of(context).textTheme, ink = _Ink(context);
       if (items.isEmpty) return Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(t('Añade monedas a tu colección y aquí verás cuánto vale y cómo crece.', 'Add coins to your collection to see here what it is worth and how it grows.'), textAlign: TextAlign.center)));
       final now = widget.now ?? DateTime.now(), history = valueHistory(items, s.priceLog, now), last = history.last, gain = last.potential - last.facial;
       final spans = spansFor(history.first.day, now), span = spans.contains(picked) ? picked : spans.last;
@@ -112,10 +112,10 @@ class _StatsPageState extends State<StatsPage> {
     if (piece == null) return const SizedBox();
     final c = piece.coin;
     return ListTile(contentPadding: EdgeInsets.zero, leading: SizedBox(width: 44, child: CoinArt(c)),
-      title: Text('${flag(c.cc)} ${countryName(c.cc)} ${c.year}${piece.mint.isEmpty ? '' : ' ${piece.mint}'}'),
+      title: Text('${flag(c.cc)} ${widget.store.profiles ? widget.store.nameOf(i) : piece.code}'),
       subtitle: Text('${_date(addedOn(i))} · ${c.title}', maxLines: 1, overflow: TextOverflow.ellipsis),
       trailing: Text(euros(potentialOf(widget.store.prices[i.piece]?.byGrade, i.grade)), style: text.bodyMedium),
-      onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ItemPage(widget.store, i.id))));
+      onTap: () => openItem(context, widget.store, i));
   }
 }
 

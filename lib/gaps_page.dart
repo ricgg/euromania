@@ -28,7 +28,7 @@ class _GapsPageState extends State<GapsPage> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(t('Por completar', 'To complete'))),
     body: SafeArea(child: ListenableBuilder(listenable: widget.store, builder: (context, _) {
-      final s = widget.store, all = {for (final i in s.items.values) if (gapsOf(i, s.prices[i.piece]) case final g when g.isNotEmpty) i: g};
+      final s = widget.store, all = {for (final i in s.items.values) if (gapsOf(s.valued(i), s.prices[i.piece]) case final g when g.isNotEmpty) i: g};
       if (all.isEmpty) return Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(t('¡Todo listo! Todas tus monedas tienen precio y estado.', 'All done! Every coin has a price and a condition.'), textAlign: TextAlign.center)));
       final present = [for (final g in Gap.values) if (all.values.any((x) => x.contains(g))) g];
       // The last one of a kind may just have been completed.
@@ -53,13 +53,13 @@ class _GapsPageState extends State<GapsPage> {
     return Padding(padding: const EdgeInsets.only(top: 8), child: Material(color: colors.surfaceContainer, borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias, child: Padding(padding: const EdgeInsets.all(12), child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
       SizedBox(width: 56, child: CoinArt(c)),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('${flag(c.cc)} ${countryName(c.cc)} ${c.year}${piece.mint.isEmpty ? '' : ' ${piece.mint}'}', style: const TextStyle(fontWeight: FontWeight.bold)),
+        Text('${flag(c.cc)} ${s.profiles ? s.nameOf(i) : piece.code}', style: const TextStyle(fontWeight: FontWeight.bold)),
         Text(c.title, maxLines: 2, overflow: TextOverflow.ellipsis),
         Text(gaps.map(gapName).join(' · '), style: Theme.of(context).textTheme.bodySmall),
         Wrap(spacing: 8, children: [
           if (gaps.contains(Gap.grade)) FilledButton.tonal(onPressed: () => _open(ItemPage(s, i.id)), child: Text(t('Poner estado', 'Set condition'))),
           if (gaps.contains(Gap.price)) FilledButton.tonal(onPressed: () { if (s.slotOf(i.piece) case final slot?) _open(DetailPage(s, slot, null)); }, child: Text(t('Pedir precio', 'Get price'))),
-          if (gaps.contains(Gap.unpriced)) TextButton(onPressed: () => _open(ItemPage(s, i.id)), child: Text(t('Ver ficha', 'View details'))),
+          if (gaps.contains(Gap.unpriced)) TextButton(onPressed: () => openItem(context, s, i), child: Text(t('Ver ficha', 'View details'))),
         ]),
       ])),
     ]))));

@@ -334,12 +334,22 @@ class _CollectionViewState extends State<CollectionView> {
 
   Widget _none() => Padding(padding: const EdgeInsets.all(24), child: Text(t('Aún no tienes monedas aquí.', 'You have no coins here yet.'), textAlign: TextAlign.center));
 
-  Widget _coin(Item i, Piece p, String value, String note) => Padding(padding: const EdgeInsets.only(top: 8), child: _Box(
-    onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ItemPage(widget.store, i.id))),
+  /// Alike ones together when only quantities are kept; each on its own when they have details.
+  List<(Item, Piece, int)> get _rows {
+    final s = widget.store, found = <String, (Item, Piece, int)>{};
+    for (final (i, p) in _mine) {
+      final v = s.valued(i);
+      found.update(s.profiles ? i.id : '${i.piece} ${v.grade}', (x) => (x.$1, x.$2, x.$3 + 1), ifAbsent: () => (v, p, 1));
+    }
+    return found.values.toList();
+  }
+
+  Widget _coin(Item i, Piece p, int count, String value, String note) => Padding(padding: const EdgeInsets.only(top: 8), child: _Box(
+    onTap: () => openItem(context, widget.store, i),
     child: Row(spacing: 12, children: [
       SizedBox(width: 44, child: i.photos.isEmpty ? CoinArt(p.coin) : CoinPhoto(widget.store.photo(i.photos.first))),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('${flag(p.coin.cc)} ${countryName(p.coin.cc)} ${p.coin.year}${p.mint.isEmpty ? '' : ' ${p.mint}'}', style: const TextStyle(fontWeight: FontWeight.w600)),
+        Text('${flag(p.coin.cc)} ${widget.store.profiles ? widget.store.nameOf(i) : p.code}${count > 1 ? '  ×$count' : ''}', style: const TextStyle(fontWeight: FontWeight.w600)),
         Text(p.coin.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         Text(note, style: Theme.of(context).textTheme.bodySmall),
       ])),
@@ -348,39 +358,46 @@ class _CollectionViewState extends State<CollectionView> {
 
   /// The dearest first. Those whose value is not known go last: they are not cheap, only unpriced.
   List<Widget> _byValue() {
-    final s = widget.store, known = <(Item, Piece, double)>[], unknown = <(Item, Piece)>[];
-    for (final (i, p) in _mine) {
-      final v = s.prices[i.piece]?.worth(i.grade);
-      if (v == null) { unknown.add((i, p)); } else { known.add((i, p, potentialOf(s.prices[i.piece]!.byGrade, i.grade))); }
+    final s = widget.store, known = <(Item, Piece, int, double)>[], unknown = <(Item, Piece, int)>[];
+    for (final (i, p, n) in _rows) {
+      final price = s.prices[i.piece];
+      if (price?.worth(i.grade) == null) { unknown.add((i, p, n)); } else { known.add((i, p, n, n * potentialOf(price!.byGrade, i.grade))); }
     }
-    known.sort((a, b) => b.$3.compareTo(a.$3));
+    known.sort((a, b) => b.$4.compareTo(a.$4));
     if (known.isEmpty && unknown.isEmpty) return [_none()];
+    final missing = unknown.fold(0, (a, x) => a + x.$3);
     return [
-      for (final (i, p, v) in known) _coin(i, p, euros(v), grades[i.grade] ?? ''),
+      for (final (i, p, n, v) in known) _coin(i, p, n, euros(v), grades[i.grade] ?? ''),
       if (unknown.isNotEmpty) ...[
         Padding(padding: const EdgeInsets.only(top: 16), child: Row(children: [
-          Expanded(child: Text(t('Sin valor todavía  ·  ${unknown.length}', 'Not valued yet  ·  ${unknown.length}'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
+          Expanded(child: Text(t('Sin valor todavía  ·  $missing', 'Not valued yet  ·  $missing'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
           TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GapsPage(s))), child: Text(t('Completar', 'Complete'))),
         ])),
-        for (final (i, p) in unknown) _coin(i, p, '—', gapsOf(i, s.prices[i.piece]).map(gapName).join(' · ')),
+        for (final (i, p, n) in unknown) _coin(i, p, n, '—', gapsOf(i, s.prices[i.piece]).map(gapName).join(' · ')),
       ],
     ];
   }
 
   /// The fewest made first, under the name of their class.
   List<Widget> _byRarity() {
-    final l = [for (final (i, p) in _mine) (i, p, Slot(p.key, [p]).mintage)]
+    final l = [for (final (i, p, n) in _rows) (i, p, Slot(p.key, [p]).mintage, n)]
       ..sort((a, b) => a.$3 == null || b.$3 == null ? (a.$3 == null ? 1 : 0) - (b.$3 == null ? 1 : 0) : a.$3!.compareTo(b.$3!));
     if (l.isEmpty) return [_none()];
     return [for (final r in [...Rarity.values, null]) if (l.where((x) => rarity(x.$3) == r).toList() case final group when group.isNotEmpty) ...[
       Padding(padding: const EdgeInsets.only(top: 16), child: Row(spacing: 8, children: [
         if (r != null) _dot(r),
-        Expanded(child: Text('${r == null ? t('Sin tirada conocida', 'Mintage unknown') : rarityName(r)}  ·  ${group.length}', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
+        Expanded(child: Text('${r == null ? t('Sin tirada conocida', 'Mintage unknown') : rarityName(r)}  ·  ${group.fold(0, (a, x) => a + x.$4)}', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
         if (r != null) IconButton(tooltip: t('Qué significa la rareza', 'What rarity means'), icon: const Icon(Icons.info_outline), onPressed: () => showRarityInfo(context, r)),
       ])),
-      for (final (i, p, m) in group) _coin(i, p, '', m == null ? (p.coin.setsOnly ? t('Solo en carteras', 'Sets only') : t('Sin dato', 'Unknown')) : t('${number(m)} fabricadas', '${number(m)} made')),
+      for (final (i, p, m, n) in group) _coin(i, p, n, '', m == null ? (p.coin.setsOnly ? t('Solo en carteras', 'Sets only') : t('Sin dato', 'Unknown')) : t('${number(m)} fabricadas', '${number(m)} made')),
     ]];
   }
+}
+
+/// To the details of a coin or, when only quantities are kept, to where its quantity is.
+void openItem(BuildContext context, Store store, Item i) {
+  final slot = store.profiles ? null : store.slotOf(i.piece);
+  Navigator.push(context, MaterialPageRoute<void>(builder: (_) => slot == null ? ItemPage(store, i.id) : DetailPage(store, slot, null)));
 }
 
 class DetailPage extends StatelessWidget {
@@ -435,6 +452,19 @@ class DetailPage extends StatelessWidget {
     );
   }
 
+  /// A coin whose details were written before does not go without asking.
+  Future<void> _removeOne(BuildContext context, String piece) async {
+    final i = store.lastOf(piece);
+    if (i == null) return;
+    if (!i.blank) {
+      final yes = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text(t('¿Quitar ${store.nameOf(i)}?', 'Remove ${store.nameOf(i)}?')),
+        content: Text(t('Tiene una ficha con datos${i.summary.isEmpty ? '' : ' (${i.summary})'}, que se borrará con sus fotos.', 'It has details${i.summary.isEmpty ? '' : ' (${i.summary})'}, which are deleted with its photos.')),
+        actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('Cancelar', 'Cancel'))), TextButton(onPressed: () => Navigator.pop(c, true), child: Text(t('Quitar', 'Remove')))]));
+      if (yes != true) return;
+    }
+    await store.deleteItem(i.id);
+  }
+
   Widget _piece(BuildContext context, Piece p) {
     final mine = store.itemsOf(p.key), theirs = friend?.pieces[p.key] ?? 0;
     return _Box(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -445,16 +475,21 @@ class DetailPage extends StatelessWidget {
           if (slot.pieces.length > 1 && p.mintage != null) Text(t('${number(p.mintage!)} piezas', '${number(p.mintage!)} coins'), style: Theme.of(context).textTheme.bodySmall),
         ])),
         if (friend != null) Text(theirs == 0 ? t('Le falta', 'Missing') : '×$theirs', style: const TextStyle(fontWeight: FontWeight.bold))
-        else FilledButton.icon(onPressed: () => store.addItem(p.key), icon: const Icon(Icons.add), label: Text(t('Añadir', 'Add'))),
+        else if (store.profiles) FilledButton.icon(onPressed: () => store.addItem(p.key), icon: const Icon(Icons.add), label: Text(t('Añadir', 'Add')))
+        else ...[
+          IconButton.filledTonal(tooltip: t('Quitar una', 'Remove one'), onPressed: mine.isEmpty ? null : () => _removeOne(context, p.key), icon: const Icon(Icons.remove)),
+          Container(constraints: const BoxConstraints(minWidth: 40), alignment: Alignment.center, child: Text('${mine.length}', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
+          IconButton.filled(tooltip: t('Añadir una', 'Add one'), onPressed: () => store.addItem(p.key), icon: const Icon(Icons.add)),
+        ],
       ]),
-      if (friend == null) for (final (n, i) in mine.indexed) Padding(padding: const EdgeInsets.only(top: 8), child: Material(
+      if (friend == null && store.profiles) for (final i in mine) Padding(padding: const EdgeInsets.only(top: 8), child: Material(
         color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(12), clipBehavior: Clip.antiAlias,
         child: ListTile(
           leading: SizedBox(width: 44, child: i.photos.isEmpty ? CoinArt(p.coin) : CoinPhoto(store.photo(i.photos.first))),
-          title: Text(mine.length == 1 ? t('Mi moneda', 'My coin') : t('Moneda ${n + 1}', 'Coin ${n + 1}')),
+          title: Text(store.nameOf(i), style: const TextStyle(fontWeight: FontWeight.w600)),
           subtitle: Text(i.summary.isEmpty ? t('Toca para completar su ficha', 'Tap to fill in its details') : i.summary),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ItemPage(store, i.id)))))),
+          onTap: () => openItem(context, store, i)))),
     ]));
   }
 }
@@ -518,7 +553,7 @@ class _PriceBoxState extends State<PriceBox> {
   @override
   Widget build(BuildContext context) {
     final s = widget.store, p = widget.piece, price = s.prices[p.key], small = Theme.of(context).textTheme.bodySmall;
-    final each = [for (final i in s.itemsOf(p.key)) ?price?.worth(i.grade)], mine = each.isEmpty ? null : each.reduce((a, b) => a + b);
+    final each = [for (final i in s.itemsOf(p.key)) ?price?.worth(s.valued(i).grade)], mine = each.isEmpty ? null : each.reduce((a, b) => a + b);
     return _Box(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(child: Text(t('Valor estimado', 'Estimated value') + (p.mint.isEmpty ? '' : ' · ${p.mint}'), style: const TextStyle(fontWeight: FontWeight.bold))),
@@ -755,6 +790,13 @@ class SettingsView extends StatelessWidget {
       RadioListTile(value: CountBy.yearAndMint, title: Text(t('Por diseño, año y ceca', 'By design, year and mint')), subtitle: Text(t('Cada año y cada ceca alemana es un hueco distinto.', 'Every year and every German mint is its own gap.'))),
     ])),
     Text(t('Puedes cambiarlo cuando quieras: no se pierde ninguna moneda.', 'Change it whenever you like: no coin is lost.'), style: Theme.of(context).textTheme.bodySmall),
+    const Divider(height: 32),
+    _title(context, t('Cómo guardar mis monedas', 'How to keep my coins')), const SizedBox(height: 4),
+    RadioGroup<bool>(groupValue: store.profiles, onChanged: (v) { if (v != null) store.setProfiles(v); }, child: Column(children: [
+      RadioListTile(value: true, title: Text(t('Una ficha por moneda', 'Details for each coin')), subtitle: Text(t('Cada una con su ID, como «2006 ES #1», su estado, fotos y procedencia.', 'Each with its ID, like "2006 ES #1", its condition, photos and origin.'))),
+      RadioListTile(value: false, title: Text(t('Solo la cantidad', 'Only the quantity')), subtitle: Text(t('Botones de más y menos. Para su valor se cuentan como circuladas.', 'Plus and minus buttons. They are valued as circulated.'))),
+    ])),
+    Text(t('Puedes cambiarlo cuando quieras: las fichas que ya tengas se conservan.', 'Change it whenever you like: the details you already have are kept.'), style: Theme.of(context).textTheme.bodySmall),
     const Divider(height: 32),
     _title(context, t('Qué monedas mostrar', 'Which coins to show')), const SizedBox(height: 4),
     RadioGroup<Scope>(groupValue: store.visible, onChanged: (v) { if (v != null) store.setVisible(v); }, child: Column(children: [

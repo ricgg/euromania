@@ -27,6 +27,13 @@ class MemoryStore extends Store {
   Scope visible = Scope.all;
   @override
   Future<void> setVisible(Scope v) async { visible = v; slots = [for (final s in slotsOf(coins, countBy)) if (s.inScope(v)) s]; notifyListeners(); }
+  final _numbers = <String, int>{};
+  @override
+  int takeNumber(String piece) => _numbers.update(pieceOf(piece)!.code, (n) => n + 1, ifAbsent: () => 1);
+  @override
+  bool profiles = true;
+  @override
+  Future<void> setProfiles(bool v) async { profiles = v; notifyListeners(); }
   Trouble? answer;
   final tried = <String>[];
   @override
@@ -89,14 +96,14 @@ void main() {
     Future<void> press(Finder f) async { await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }
     await tester.scrollUntilVisible(find.text('Añadir'), 200, scrollable: find.byType(Scrollable).last);
     await press(find.text('Añadir')); expect(s.owned.values, [1]);
-    await press(find.text('Mi moneda'));
+    await press(find.text('2024 CY #1'));
     await press(find.text('Sin circular')); await press(find.text('Regalo'));
     await tester.ensureVisible(find.widgetWithText(TextField, '¿Quién me la dio o vendió?')); await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, '¿Quién me la dio o vendió?'), 'Mi abuela');
     await tester.enterText(find.widgetWithText(TextField, '¿Cuándo? Año o fecha'), '2025'); await tester.pumpAndSettle();
     await tester.pageBack(); await tester.pumpAndSettle();
     expect(find.text('Sin circular · Regalo · Mi abuela · 2025'), findsOneWidget);
-    await press(find.text('Mi moneda')); await press(find.byTooltip('Quitar de mi colección')); await press(find.text('Borrar'));
+    await press(find.text('2024 CY #1')); await press(find.byTooltip('Quitar de mi colección')); await press(find.text('Borrar'));
     expect(s.owned, isEmpty);
     await tester.pageBack(); await tester.pumpAndSettle();
     expect(tester.testTextInput.isVisible, isFalse, reason: 'the keyboard must not cover the tabs');
@@ -354,6 +361,35 @@ void main() {
         expect(s.tried.last, 'abc123'); expect(s.numistaKey, kept);
       }
       await tester.scrollUntilVisible(find.textContaining('¿Y si no quiero'), 200, scrollable: find.byType(Scrollable).first);
+    }
+  });
+
+  testWidgets('each coin keeps its own ID, shared by the designs of a year, country and mint', (tester) async {
+    final s = await pump(tester), german = s.coins.where((c) => c.cc == 'DE' && c.year == 2023 && c.commemorative).toList();
+    String key(Coin c, String mint) => Piece(c, mint).key;
+    final a = await s.addItem(key(german[0], 'J')), b = await s.addItem(key(german[1], 'J')), c = await s.addItem(key(german[0], 'A'));
+    expect([a, b, c].map(s.nameOf), ['2023 DE J #1', '2023 DE J #2', '2023 DE A #1']);
+    await s.deleteItem(b.id); expect(s.nameOf(await s.addItem(key(german[0], 'J'))), '2023 DE J #3', reason: 'a number is not given twice');
+    await s.save(s.items[a.id]!.copyWith(grade: 'BU')); expect(s.nameOf(s.items[a.id]!), '2023 DE J #1');
+    await s.changePiece(a.id, key(german[0], 'G')); expect(s.nameOf(s.items[a.id]!), '2023 DE G #1'); expect(s.items[a.id]!.grade, 'BU');
+  });
+
+  testWidgets('with only quantities there are buttons in place of details, and none already written is lost unasked', (tester) async {
+    for (final scale in [1.6, 1.0]) {
+      final s = await pump(tester, scale: scale), slot = s.slots.firstWhere((x) => x.coin.id.startsWith('c-2024-cy'));
+      await s.save((await s.addItem(slot.key)).copyWith(grade: 'BU', from: 'Ana'));
+      s.prices[slot.key] = Price(1, 'x', {'xf': 700, 'unc': 800}, DateTime.now());
+      Future<void> press(Finder f) async { await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }
+      await tester.tap(find.byIcon(Icons.settings_outlined)); await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Solo la cantidad'), 100, scrollable: find.byType(Scrollable).last); await press(find.text('Solo la cantidad')); expect(s.profiles, isFalse);
+      await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: DetailPage(s, slot, null))); await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.byTooltip('Añadir una'), 100, scrollable: find.byType(Scrollable).first);
+      expect(find.text('2024 CY #1'), findsNothing);
+      await press(find.byTooltip('Añadir una')); await press(find.byTooltip('Añadir una')); expect(s.owned[slot.key], 3);
+      expect(s.worth, (total: 2200.0, without: 0), reason: 'one BU, and two taken as circulated');
+      await press(find.byTooltip('Quitar una')); await press(find.byTooltip('Quitar una')); expect(s.items.values.single.from, 'Ana', reason: 'the blank ones go first');
+      await press(find.byTooltip('Quitar una')); expect(find.text('¿Quitar 2024 CY #1?'), findsOneWidget); await press(find.text('Cancelar')); expect(s.items.length, 1);
+      await s.setProfiles(true); await tester.pumpAndSettle(); expect(find.text('BU · Ana'), findsOneWidget);
     }
   });
 

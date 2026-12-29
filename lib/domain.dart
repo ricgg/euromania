@@ -57,6 +57,9 @@ class Piece {
   final String mint;
   String get key => mint.isEmpty ? coin.id : '${coin.id}@$mint';
   int? get mintage => mint.isEmpty ? coin.mintage : coin.byMint[mint];
+
+  /// How its coins are named, before their number: "2023 DE J". Two designs of one year, country and mint share it, and so their numbers.
+  String get code => [coin.year, coin.cc, if (mint.isNotEmpty) mint].join(' ');
 }
 
 enum CountBy { design, yearAndMint }

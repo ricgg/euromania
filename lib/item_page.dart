@@ -82,7 +82,7 @@ class _ItemPageState extends State<ItemPage> {
       controller: c, minLines: lines, maxLines: lines == 1 ? 1 : 8, textCapitalization: TextCapitalization.sentences, onChanged: (v) => edit((x) => set(x, v.trim())),
       decoration: InputDecoration(labelText: label, border: const OutlineInputBorder())));
     return Scaffold(
-      appBar: AppBar(title: Text(t('Ficha de mi moneda', 'My coin')), actions: [IconButton(tooltip: t('Quitar de mi colección', 'Remove from my collection'), onPressed: remove, icon: const Icon(Icons.delete_outline))]),
+      appBar: AppBar(title: Text(s.nameOf(i)), actions: [IconButton(tooltip: t('Quitar de mi colección', 'Remove from my collection'), onPressed: remove, icon: const Icon(Icons.delete_outline))]),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         Row(spacing: 16, children: [
           SizedBox(width: 88, child: CoinArt(coin)),
@@ -93,7 +93,7 @@ class _ItemPageState extends State<ItemPage> {
           title(coin.mints.isEmpty ? t('Año', 'Year') : coin.commemorative ? t('Ceca', 'Mint') : t('Año y ceca', 'Year and mint')),
           DropdownButtonFormField<String>(initialValue: i.piece, isExpanded: true, decoration: const InputDecoration(border: OutlineInputBorder()),
             items: [for (final p in options) DropdownMenuItem(value: p.key, child: Text([if (!coin.commemorative) '${p.coin.year}', if (p.mint.isNotEmpty) mintName(p.mint)].join(' · ')))],
-            onChanged: (v) { if (v != null) edit((x) => x.copyWith(piece: v)); }),
+            onChanged: (v) { if (v != null) s.changePiece(widget.id, v); }),
         ],
         title(t('Estado', 'Condition')), chips(grades, i.grade, (x, v) => x.copyWith(grade: v)),
         title(t('Mis fotos', 'My photos')),
