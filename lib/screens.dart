@@ -1,12 +1,12 @@
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'coin_art.dart';
 import 'domain.dart';
+import 'item_page.dart';
 import 'prices.dart';
 import 'store.dart';
 
@@ -191,7 +191,7 @@ class _Card extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final n = slot.count(owned), c = slot.coin, text = Theme.of(context).textTheme, mint = slot.pieces.length == 1 ? slot.pieces.first.mint : '';
-    final photo = friend != null || n == 0 ? null : slot.pieces.map((p) => store.row(p.key)).where((o) => o.quantity > 0 && o.photo != null).firstOrNull?.photo;
+    final photo = friend != null || n == 0 ? null : slot.pieces.expand((p) => store.itemsOf(p.key)).expand((i) => i.photos).firstOrNull;
     return Semantics(label: n > 0 ? t('Conseguida', 'Owned') : t('Falta', 'Missing'), child: Material(
       color: Theme.of(context).colorScheme.surfaceContainer, clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: n > 0 ? const BorderSide(color: _green, width: 2) : BorderSide.none),
@@ -288,29 +288,12 @@ class DetailPage extends StatelessWidget {
   final Slot slot;
   final Friend? friend;
 
-  static String _mint(String m) => switch (m) { 'A' => t('A Berlín', 'A Berlin'), 'D' => t('D Múnich', 'D Munich'), 'F' => 'F Stuttgart', 'G' => 'G Karlsruhe', 'J' => t('J Hamburgo', 'J Hamburg'), _ => m };
-  static final _grades = {'C': t('Circulada', 'Circulated'), 'UNC': t('Sin circular', 'Uncirculated'), 'BU': 'BU', 'PP': 'Proof'};
 
   Future<void> _sales(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     var opened = false;
     try { opened = await launchUrl(salesOf(slot), mode: LaunchMode.externalApplication); } catch (_) { opened = false; }
     if (!opened) messenger.showSnackBar(SnackBar(content: Text(t('No se ha podido abrir eBay', 'eBay could not be opened'))));
-  }
-
-  Future<void> _photo(BuildContext context, String piece) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final source = await showModalBottomSheet<ImageSource>(context: context, showDragHandle: true, builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      ListTile(leading: const Icon(Icons.photo_camera), title: Text(t('Hacer una foto', 'Take a photo')), onTap: () => Navigator.pop(c, ImageSource.camera)),
-      ListTile(leading: const Icon(Icons.photo_library), title: Text(t('Elegir de la galería', 'Choose from the gallery')), onTap: () => Navigator.pop(c, ImageSource.gallery)),
-    ])));
-    if (source == null) return;
-    try {
-      final x = await ImagePicker().pickImage(source: source, maxWidth: 1200, maxHeight: 1200, imageQuality: 88);
-      if (x != null) await store.setPhoto(piece, x.path);
-    } catch (_) {
-      messenger.showSnackBar(SnackBar(content: Text(t('No se ha podido guardar la foto', 'The photo could not be saved'))));
-    }
   }
 
   @override
@@ -335,10 +318,10 @@ class DetailPage extends StatelessWidget {
               Expanded(child: Text(rarityName(r), textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.bold))), _dot(r),
             ]))),
           ] else fact(t('Años con este diseño', 'Years of this design'), '${slot.years.length}'),
-          if (mints.isNotEmpty) fact(mints.length == 1 ? t('Ceca', 'Mint') : t('Cecas', 'Mints'), mints.map(_mint).join(', ')),
+          if (mints.isNotEmpty) fact(mints.length == 1 ? t('Ceca', 'Mint') : t('Cecas', 'Mints'), mints.map(mintName).join(', ')),
         ])),
         const SizedBox(height: 8),
-        for (final p in slot.pieces) if (slot.pieces.length == 1 || store.row(p.key).quantity > 0) Padding(padding: const EdgeInsets.only(bottom: 8), child: PriceBox(store, p, key: ValueKey(p.key))),
+        for (final p in slot.pieces) if (slot.pieces.length == 1 || store.itemsOf(p.key).isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: PriceBox(store, p, key: ValueKey(p.key))),
         OutlinedButton.icon(onPressed: () => _sales(context), icon: const Icon(Icons.open_in_new), label: Text(t('Ver por cuánto se vende en eBay', 'See what it sells for on eBay'))),
         Text(t('Abre las ventas ya cerradas. eBay puede pedirte iniciar sesión.', 'Opens completed sales. eBay may ask you to sign in.'), textAlign: TextAlign.center, style: text.bodySmall),
         const SizedBox(height: 16),
@@ -352,7 +335,7 @@ class DetailPage extends StatelessWidget {
   }
 
   Widget _piece(BuildContext context, Piece p) {
-    final o = store.row(p.key), theirs = friend?.pieces[p.key] ?? 0;
+    final mine = store.itemsOf(p.key), theirs = friend?.pieces[p.key] ?? 0;
     return _Box(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -360,20 +343,16 @@ class DetailPage extends StatelessWidget {
           if (slot.pieces.length > 1 && p.mintage != null) Text(t('${number(p.mintage!)} piezas', '${number(p.mintage!)} coins'), style: Theme.of(context).textTheme.bodySmall),
         ])),
         if (friend != null) Text(theirs == 0 ? t('Le falta', 'Missing') : '×$theirs', style: const TextStyle(fontWeight: FontWeight.bold))
-        else ...[
-          IconButton.filledTonal(tooltip: t('Quitar una', 'Remove one'), onPressed: o.quantity == 0 ? null : () => store.add(p.key, -1), icon: const Icon(Icons.remove)),
-          SizedBox(width: 40, child: Text('${o.quantity}', textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
-          IconButton.filled(tooltip: t('Añadir una', 'Add one'), onPressed: () => store.add(p.key, 1), icon: const Icon(Icons.add)),
-        ],
+        else FilledButton.icon(onPressed: () => store.addItem(p.key), icon: const Icon(Icons.add), label: Text(t('Añadir', 'Add'))),
       ]),
-      if (friend == null && o.quantity > 0) ...[
-        Wrap(spacing: 6, children: [for (final g in _grades.entries) ChoiceChip(label: Text(g.value), selected: o.grade == g.key, showCheckmark: false, onSelected: (on) => store.setGrade(p.key, on ? g.key : ''))]),
-        Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
-          if (o.photo != null) SizedBox(width: 72, child: CoinPhoto(store.photo(o.photo!))),
-          TextButton.icon(onPressed: () => _photo(context, p.key), icon: const Icon(Icons.add_a_photo), label: Text(o.photo == null ? t('Añadir mi foto', 'Add my photo') : t('Cambiar foto', 'Change photo'))),
-          if (o.photo != null) TextButton(onPressed: () => store.setPhoto(p.key, null), child: Text(t('Quitar', 'Remove'))),
-        ]),
-      ],
+      if (friend == null) for (final (n, i) in mine.indexed) Padding(padding: const EdgeInsets.only(top: 8), child: Material(
+        color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(12), clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          leading: SizedBox(width: 44, child: i.photos.isEmpty ? CoinArt(p.coin) : CoinPhoto(store.photo(i.photos.first))),
+          title: Text(mine.length == 1 ? t('Mi moneda', 'My coin') : t('Moneda ${n + 1}', 'Coin ${n + 1}')),
+          subtitle: Text(i.summary.isEmpty ? t('Toca para completar su ficha', 'Tap to fill in its details') : i.summary),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ItemPage(store, i.id)))))),
     ]));
   }
 }
@@ -406,8 +385,8 @@ class _PriceBoxState extends State<PriceBox> {
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.store, p = widget.piece, price = s.prices[p.key], o = s.row(p.key), small = Theme.of(context).textTheme.bodySmall;
-    final mine = o.quantity > 0 ? price?.worth(o.grade) : null;
+    final s = widget.store, p = widget.piece, price = s.prices[p.key], small = Theme.of(context).textTheme.bodySmall;
+    final each = [for (final i in s.itemsOf(p.key)) ?price?.worth(i.grade)], mine = each.isEmpty ? null : each.reduce((a, b) => a + b);
     return _Box(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(child: Text(t('Valor estimado', 'Estimated value') + (p.mint.isEmpty ? '' : ' · ${p.mint}'), style: const TextStyle(fontWeight: FontWeight.bold))),

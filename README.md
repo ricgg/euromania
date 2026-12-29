@@ -9,7 +9,7 @@ App para coleccionistas de monedas de 2 €, para Android y iPhone. En español 
 - **Explorar:** 1.009 emisiones de 25 países, por país, año, tema y tipo, con fecha, tirada, cecas alemanas y rareza por tirada.
 - **Rareza:** cinco clases según la tirada, con su explicación, un filtro y las más raras primero.
 - **Precios:** valor estimado por estado, de Numista, con la clave gratuita de cada uno (2.000 consultas al mes), y un enlace a las ventas cerradas en eBay.
-- **Mi colección:** cuántas tienes de cada una, su estado y tus propias fotos; cuántas te faltan y cuáles tienes repetidas.
+- **Mi colección:** por país o por año, cuántas te faltan y cuáles tienes repetidas. Cada moneda tiene su ficha: estado, ceca, fotos, cómo la conseguiste, de quién, cuándo, dónde y notas.
 - **Qué cuenta como una moneda:** cada usuario elige entre contar por diseño, o por diseño, año y ceca. Cambiarlo no pierde nada.
 - **Amigos:** se envía la colección en un archivo; el amigo la ve sin poder tocarla, y la app dice qué repetidas os podéis cambiar.
 
@@ -18,6 +18,8 @@ Los datos se guardan solo en el móvil. Aún no hay cuentas ni colección compar
 ## Partes
 
 - `lib/domain.dart`: monedas, huecos, progreso, rareza y el archivo compartido. Sin pantallas y con pruebas.
+- `lib/items.dart`: la ficha de cada moneda y las versiones de la base de datos.
+- `lib/item_page.dart`: su pantalla.
 - `lib/store.dart`: lo que se guarda (SQLite, ajustes y fotos).
 - `lib/prices.dart`: los precios de Numista.
 - `lib/coin_art.dart`: la imagen de cada moneda, o su dibujo si no la hay.

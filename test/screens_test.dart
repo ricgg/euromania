@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:euromania/domain.dart';
+import 'package:euromania/item_page.dart';
+import 'package:euromania/items.dart';
 import 'package:euromania/screens.dart';
 import 'package:euromania/store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,11 +18,9 @@ class MemoryStore extends Store {
   @override
   Future<void> setCountBy(CountBy v) async { countBy = v; slots = slotsOf(coins, v); notifyListeners(); }
   @override
-  Future<void> add(String piece, int n) async {
-    rows[piece] = Owned((row(piece).quantity + n).clamp(0, 999));
-    owned = {for (final r in rows.entries) if (r.value.quantity > 0) r.key: r.value.quantity};
-    notifyListeners();
-  }
+  Future<void> write(Item i) async {}
+  @override
+  Future<void> erase(Item i) async {}
 }
 
 void main() {
@@ -42,15 +42,32 @@ void main() {
     await tester.tap(find.textContaining('20 años desde la adhesión').first);
     await tester.pumpAndSettle();
     expect(find.text('7.000'), findsOneWidget); expect(find.text('Muy rara'), findsOneWidget);
-    await tester.scrollUntilVisible(find.byTooltip('Añadir una'), 200, scrollable: find.byType(Scrollable).last);
-    await tester.ensureVisible(find.byTooltip('Añadir una')); await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Añadir una')); await tester.pumpAndSettle();
-    expect(s.owned.values, [1]);
-    await tester.ensureVisible(find.byTooltip('Quitar una')); await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Quitar una')); await tester.pumpAndSettle();
+    Future<void> press(Finder f) async { await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }
+    await tester.scrollUntilVisible(find.text('Añadir'), 200, scrollable: find.byType(Scrollable).last);
+    await press(find.text('Añadir')); expect(s.owned.values, [1]);
+    await press(find.text('Mi moneda'));
+    await press(find.text('Sin circular')); await press(find.text('Regalo'));
+    await tester.ensureVisible(find.widgetWithText(TextField, '¿Quién me la dio o vendió?')); await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, '¿Quién me la dio o vendió?'), 'Mi abuela');
+    await tester.enterText(find.widgetWithText(TextField, '¿Cuándo? Año o fecha'), '2025'); await tester.pumpAndSettle();
+    await tester.pageBack(); await tester.pumpAndSettle();
+    expect(find.text('Sin circular · Regalo · Mi abuela · 2025'), findsOneWidget);
+    await press(find.text('Mi moneda')); await press(find.byTooltip('Quitar de mi colección')); await press(find.text('Borrar'));
     expect(s.owned, isEmpty);
     await tester.pageBack(); await tester.pumpAndSettle();
     expect(tester.testTextInput.isVisible, isFalse, reason: 'the keyboard must not cover the tabs');
+  });
+
+  testWidgets('by design, the details say which mint it is, on a narrow phone with large text', (tester) async {
+    final s = await pump(tester, scale: 1.6);
+    await s.setCountBy(CountBy.design);
+    final coin = s.coins.firstWhere((c) => c.cc == 'DE' && c.commemorative), i = await s.addItem(Piece(coin, 'A').key);
+    await tester.pumpWidget(MaterialApp(home: ItemPage(s, i.id))); await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('A Berlín')); await tester.pumpAndSettle();
+    await tester.tap(find.text('A Berlín')); await tester.pumpAndSettle();
+    await tester.tap(find.text('G Karlsruhe').last); await tester.pumpAndSettle();
+    expect(s.owned, {Piece(coin, 'G').key: 1});
+    await tester.scrollUntilVisible(find.widgetWithText(TextField, 'Notas'), 200, scrollable: find.byType(Scrollable).first);
   });
 
   testWidgets('every tab fits a narrow phone, also with large text', (tester) async {
@@ -72,7 +89,7 @@ void main() {
 
   testWidgets('the collection goes by country or by year, down to its coins', (tester) async {
     final s = await pump(tester);
-    await s.add(s.coins.firstWhere((c) => c.id.startsWith('c-2024-cy')).id, 1);
+    await s.addItem(s.coins.firstWhere((c) => c.id.startsWith('c-2024-cy')).id);
     await tester.tap(find.text('Mi colección')); await tester.pumpAndSettle();
     expect(find.text('Chipre'), findsOneWidget); expect(find.text('1/9'), findsOneWidget);
     await tester.tap(find.text('Por año')); await tester.pumpAndSettle();
@@ -100,7 +117,7 @@ void main() {
   testWidgets('the way of counting changes the total and keeps the coins', (tester) async {
     final s = await pump(tester);
     final before = s.slots.length;
-    await s.add(s.slots.first.key, 1);
+    await s.addItem(s.slots.first.key);
     await tester.tap(find.text('Ajustes')); await tester.pumpAndSettle();
     await tester.tap(find.text('Por diseño')); await tester.pumpAndSettle();
     expect(s.slots.length, lessThan(before)); expect(Progress.of(s.slots, s.owned).have, 1);

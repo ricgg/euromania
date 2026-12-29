@@ -12,14 +12,8 @@ import 'package:sqflite/sqflite.dart';
 
 import 'coin_art.dart';
 import 'domain.dart';
+import 'items.dart';
 import 'prices.dart';
-
-class Owned {
-  const Owned(this.quantity, {this.grade = '', this.photo});
-  final int quantity;
-  final String grade;
-  final String? photo;
-}
 
 class Friend {
   Friend(this.id, this.name, this.sentAt, this.pieces);
@@ -27,8 +21,6 @@ class Friend {
   final int sentAt;
   final Map<String, int> pieces;
 }
-
-const _priceTable = 'CREATE TABLE price(piece TEXT PRIMARY KEY, typeId INTEGER NOT NULL, title TEXT NOT NULL, prices TEXT NOT NULL, at INTEGER NOT NULL)';
 
 String newId() { final r = Random.secure(); return List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join(); }
 
@@ -39,7 +31,7 @@ class Store extends ChangeNotifier {
   late final Directory _photos;
   late final List<Coin> coins;
   List<Slot> slots = const [];
-  Map<String, Owned> rows = {};
+  Map<String, Item> items = {};
   Map<String, int> owned = {};
   List<Friend> friends = [];
   Map<String, Price> prices = {};
@@ -56,14 +48,10 @@ class Store extends ChangeNotifier {
   Future<void> open() async {
     _prefs = await SharedPreferences.getInstance();
     _photos = await Directory('${(await getApplicationDocumentsDirectory()).path}/photos').create(recursive: true);
-    _db = await openDatabase('euromania.db', version: 2, onUpgrade: (db, from, _) async { if (from < 2) await db.execute(_priceTable); }, onCreate: (db, _) async {
-      await db.execute("CREATE TABLE owned(piece TEXT PRIMARY KEY, quantity INTEGER NOT NULL, grade TEXT NOT NULL DEFAULT '', photo TEXT)");
-      await db.execute('CREATE TABLE friend(id TEXT PRIMARY KEY, name TEXT NOT NULL, sentAt INTEGER NOT NULL, pieces TEXT NOT NULL)');
-      await db.execute(_priceTable);
-    });
+    _db = await openDatabase('euromania.db', version: dbVersion, onCreate: (db, v) => migrate(db, 0, v), onUpgrade: migrate);
     coins = await compute(parseCatalogue, await rootBundle.loadString('assets/catalogue.json', cache: false));
     pictures = {for (final a in (await AssetManifest.loadFromAssetBundle(rootBundle)).listAssets()) if (a.startsWith('assets/coins/') && a.endsWith('.webp')) a};
-    rows = {for (final r in await _db.query('owned')) r['piece'] as String: Owned(r['quantity'] as int, grade: r['grade'] as String, photo: r['photo'] as String?)};
+    items = {for (final r in await _db.query('item', orderBy: 'added')) r['id'] as String: Item.fromRow(r)};
     prices = {for (final r in await _db.query('price')) r['piece'] as String: Price(r['typeId'] as int, r['title'] as String,
       {for (final e in (jsonDecode(r['prices'] as String) as Map).entries) e.key as String: (e.value as num).toDouble()}, DateTime.fromMillisecondsSinceEpoch(r['at'] as int))};
     try { numistaKey = await _secrets.read(key: 'numista') ?? ''; } on PlatformException { numistaKey = ''; }
@@ -72,7 +60,13 @@ class Store extends ChangeNotifier {
     _count();
   }
 
-  void _count() { owned = {for (final r in rows.entries) if (r.value.quantity > 0) r.key: r.value.quantity}; notifyListeners(); }
+  void _count() {
+    owned = {};
+    for (final i in items.values) { owned.update(i.piece, (n) => n + 1, ifAbsent: () => 1); }
+    notifyListeners();
+  }
+
+  List<Item> itemsOf(String piece) => [for (final i in items.values) if (i.piece == piece) i];
 
   Future<void> _loadFriends() async => friends = [
     for (final r in await _db.query('friend', orderBy: 'name COLLATE NOCASE'))
@@ -82,26 +76,50 @@ class Store extends ChangeNotifier {
   Future<void> setCountBy(CountBy v) async { await _prefs.setString('countBy', v.name); slots = slotsOf(coins, v); notifyListeners(); }
   Future<void> setName(String v) async { await _prefs.setString('name', v.trim()); notifyListeners(); }
 
-  Future<void> _save(String piece, Owned o) async {
-    rows[piece] = o;
+  /// Every change of an item passes through here.
+  Future<void> save(Item i) async {
+    items[i.id] = i;
     _count();
-    await _db.insert('owned', {'piece': piece, 'quantity': o.quantity, 'grade': o.grade, 'photo': o.photo}, conflictAlgorithm: ConflictAlgorithm.replace);
+    await write(i);
   }
 
-  Owned row(String piece) => rows[piece] ?? const Owned(0);
+  @protected
+  Future<void> write(Item i) => _db.insert('item', i.toRow(), conflictAlgorithm: ConflictAlgorithm.replace);
 
-  /// At zero the row stays: the grade and photo come back if the coin does.
-  Future<void> add(String piece, int n) { final o = row(piece); return _save(piece, Owned((o.quantity + n).clamp(0, 999), grade: o.grade, photo: o.photo)); }
-  Future<void> setGrade(String piece, String grade) { final o = row(piece); return _save(piece, Owned(o.quantity, grade: grade, photo: o.photo)); }
-
-  /// Keeps a copy inside the app, so it survives the original being deleted. Null removes the photo.
-  Future<void> setPhoto(String piece, String? path) async {
-    final o = row(piece);
-    String? file;
-    if (path != null) { file = '${newId()}.jpg'; await File(path).copy(photo(file).path); }
-    await _save(piece, Owned(o.quantity, grade: o.grade, photo: file));
-    if (o.photo != null) { final old = photo(o.photo!); if (await old.exists()) await old.delete(); }
+  Future<Item> addItem(String piece) async {
+    final i = Item(newId(), piece, DateTime.now().millisecondsSinceEpoch);
+    await save(i);
+    return i;
   }
+
+  Future<void> deleteItem(String id) async {
+    final i = items.remove(id);
+    if (i == null) return;
+    _count();
+    await erase(i);
+  }
+
+  @protected
+  Future<void> erase(Item i) async {
+    await _db.delete('item', where: 'id = ?', whereArgs: [i.id]);
+    for (final p in i.photos) { await _deletePhoto(p); }
+  }
+
+  /// Keeps copies inside the app, so they survive the originals being deleted.
+  Future<void> addPhotos(String id, List<String> paths) async {
+    final files = <String>[];
+    for (final path in paths) { final f = '${newId()}.jpg'; await File(path).copy(photo(f).path); files.add(f); }
+    final i = items[id];
+    if (i != null) await save(i.copyWith(photos: [...i.photos, ...files]));
+  }
+
+  Future<void> removePhoto(String id, String file) async {
+    final i = items[id];
+    if (i != null) await save(i.copyWith(photos: [for (final p in i.photos) if (p != file) p]));
+    await _deletePhoto(file);
+  }
+
+  Future<void> _deletePhoto(String file) async { final f = photo(file); if (await f.exists()) await f.delete(); }
 
   Future<File> exportFile() async {
     var id = _prefs.getString('ownerId');
@@ -150,9 +168,9 @@ class Store extends ChangeNotifier {
   /// What the priced coins of the collection add up to, and how many have no figure.
   ({double total, int without}) get worth {
     var total = 0.0, without = 0;
-    for (final e in owned.entries) {
-      final each = prices[e.key]?.worth(row(e.key).grade);
-      if (each == null) { without += e.value; } else { total += each * e.value; }
+    for (final i in items.values) {
+      final each = prices[i.piece]?.worth(i.grade);
+      if (each == null) { without++; } else { total += each; }
     }
     return (total: total, without: without);
   }
