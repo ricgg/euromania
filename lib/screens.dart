@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'coin_art.dart';
 import 'domain.dart';
+import 'prices.dart';
 import 'store.dart';
 
 const _green = Color(0xFF1F7A4D);
@@ -241,6 +242,8 @@ class _CollectionViewState extends State<CollectionView> {
       _Box(color: colors.primaryContainer, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('${number(total.have)} / ${number(total.total)}', style: Theme.of(context).textTheme.displaySmall?.copyWith(fontWeight: FontWeight.w900)),
         const SizedBox(height: 12), _bar(total.fraction, height: 8), const SizedBox(height: 8),
+        if (widget.store.prices.isNotEmpty && owned.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(
+          t('Valor estimado de toda la colección: ', 'Estimated value of the whole collection: ') + euros(widget.store.worth.total) + (widget.store.worth.without == 0 ? '' : t(' · ${widget.store.worth.without} sin precio o sin estado', ' · ${widget.store.worth.without} without price or grade')))),
         Wrap(spacing: 8, children: [
           ActionChip(label: Text(t('Me faltan ${number(total.total - total.have)}', 'Missing ${number(total.total - total.have)}')), onPressed: () => widget.go(null, Show.missing, scope)),
           ActionChip(label: Text(t('Repetidas ${number(repeated)}', 'Repeated ${number(repeated)}')), onPressed: () => widget.go(null, Show.repeated, scope)),
@@ -311,6 +314,7 @@ class DetailPage extends StatelessWidget {
           if (mints.isNotEmpty) fact(mints.length == 1 ? t('Ceca', 'Mint') : t('Cecas', 'Mints'), mints.map(_mint).join(', ')),
         ])),
         const SizedBox(height: 8),
+        for (final p in slot.pieces) if (slot.pieces.length == 1 || store.row(p.key).quantity > 0) Padding(padding: const EdgeInsets.only(bottom: 8), child: PriceBox(store, p, key: ValueKey(p.key))),
         OutlinedButton.icon(onPressed: () => _sales(context), icon: const Icon(Icons.open_in_new), label: Text(t('Ver por cuánto se vende en eBay', 'See what it sells for on eBay'))),
         Text(t('Abre las ventas ya cerradas. eBay puede pedirte iniciar sesión.', 'Opens completed sales. eBay may ask you to sign in.'), textAlign: TextAlign.center, style: text.bodySmall),
         const SizedBox(height: 16),
@@ -346,6 +350,56 @@ class DetailPage extends StatelessWidget {
           if (o.photo != null) TextButton(onPressed: () => store.setPhoto(p.key, null), child: Text(t('Quitar', 'Remove'))),
         ]),
       ],
+    ]));
+  }
+}
+
+/// What one piece is worth according to Numista, asked for only when wanted: each question uses up the monthly allowance.
+class PriceBox extends StatefulWidget {
+  const PriceBox(this.store, this.piece, {super.key});
+  final Store store;
+  final Piece piece;
+  @override
+  State<PriceBox> createState() => _PriceBoxState();
+}
+
+class _PriceBoxState extends State<PriceBox> {
+  bool busy = false;
+  String? trouble;
+  static String _grade(String g) => switch (g) {
+    'g' => 'G', 'vg' => 'VG', 'f' => 'F', 'vf' => t('MBC', 'VF'), 'xf' => t('EBC', 'XF'), 'au' => t('EBC+', 'AU'), 'unc' => t('Sin circular', 'Uncirculated'), _ => g };
+
+  Future<Candidate?> _choose(List<Candidate> list) async => !mounted ? null : showDialog<Candidate>(context: context, builder: (c) => SimpleDialog(
+    title: Text(t('¿Cuál es esta moneda en Numista?', 'Which coin is this on Numista?')),
+    children: [for (final x in list) SimpleDialogOption(onPressed: () => Navigator.pop(c, x), child: Text('${x.title}\nN#${x.id}'))]));
+
+  Future<void> _load() async {
+    setState(() { busy = true; trouble = null; });
+    String? problem;
+    try { await widget.store.loadPrice(widget.piece, _choose); } on PriceException catch (e) { problem = e.message; }
+    if (mounted) setState(() { busy = false; trouble = problem; });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.store, p = widget.piece, price = s.prices[p.key], o = s.row(p.key), small = Theme.of(context).textTheme.bodySmall;
+    final mine = o.quantity > 0 ? price?.worth(o.grade) : null;
+    return _Box(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: Text(t('Valor estimado', 'Estimated value') + (p.mint.isEmpty ? '' : ' · ${p.mint}'), style: const TextStyle(fontWeight: FontWeight.bold))),
+        if (mine != null) Text(euros(mine), style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+      ]),
+      if (price != null) ...[
+        if (price.byGrade.isEmpty) Text(t('Numista aún no tiene precio para esta moneda.', 'Numista has no price for this coin yet.')),
+        for (final g in Price.grades) if (price.byGrade[g] case final v?) Padding(padding: const EdgeInsets.only(top: 4), child: Row(children: [Expanded(child: Text(_grade(g))), Text(euros(v))])),
+        const SizedBox(height: 6),
+        Text('${t('Fuente: Numista', 'Source: Numista')} · N#${price.typeId} · ${price.title} · ${DateFormat.yMMMd(isEnglish ? 'en' : 'es').format(price.at)}', style: small),
+      ],
+      if (trouble != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(trouble!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
+      Wrap(children: [
+        TextButton.icon(onPressed: busy ? null : _load, icon: busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.euro), label: Text(price == null ? t('Ver precio', 'Show price') : t('Actualizar', 'Refresh'))),
+        if (price != null) TextButton(onPressed: busy ? null : () => s.forgetPrice(p.coin), child: Text(t('No es esta moneda', 'Not this coin'))),
+      ]),
     ]));
   }
 }
@@ -448,6 +502,20 @@ class _FriendPageState extends State<FriendPage> {
 class SettingsView extends StatelessWidget {
   const SettingsView(this.store, {super.key});
   final Store store;
+
+  Future<void> _key(BuildContext context) async {
+    final field = TextEditingController();
+    final v = await showDialog<String>(context: context, builder: (c) => AlertDialog(
+      title: Text(t('Clave de Numista', 'Numista key')),
+      content: TextField(controller: field, autofocus: true, obscureText: true, autocorrect: false, enableSuggestions: false, decoration: InputDecoration(labelText: t('Pega aquí la clave', 'Paste the key here'))),
+      actions: [
+        if (store.numistaKey.isNotEmpty) TextButton(onPressed: () => Navigator.pop(c, ''), child: Text(t('Quitar', 'Remove'))),
+        TextButton(onPressed: () => Navigator.pop(c), child: Text(t('Cancelar', 'Cancel'))),
+        TextButton(onPressed: () { if (field.text.trim().isNotEmpty) Navigator.pop(c, field.text); }, child: Text(t('Guardar', 'Save'))),
+      ]));
+    if (v != null) await store.setNumistaKey(v);
+  }
+
   @override
   Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
     _title(context, t('Qué cuenta como una moneda', 'What counts as one coin')), const SizedBox(height: 4),
@@ -456,6 +524,12 @@ class SettingsView extends StatelessWidget {
       RadioListTile(value: CountBy.yearAndMint, title: Text(t('Por diseño, año y ceca', 'By design, year and mint')), subtitle: Text(t('Cada año y cada ceca alemana es un hueco distinto.', 'Every year and every German mint is its own gap.'))),
     ])),
     Text(t('Puedes cambiarlo cuando quieras: no se pierde ninguna moneda.', 'Change it whenever you like: no coin is lost.'), style: Theme.of(context).textTheme.bodySmall),
+    const Divider(height: 32),
+    _title(context, t('Precios', 'Prices')), const SizedBox(height: 4),
+    Text(store.numistaKey.isEmpty ? t('Pega tu clave gratuita de Numista para ver el valor de cada moneda. Se guarda cifrada en este móvil.', 'Paste your free Numista key to see what each coin is worth. It is kept encrypted on this phone.')
+      : t('La clave de Numista está guardada en este móvil.', 'The Numista key is saved on this phone.')),
+    const SizedBox(height: 8),
+    Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(onPressed: () => _key(context), icon: const Icon(Icons.key), label: Text(store.numistaKey.isEmpty ? t('Poner la clave', 'Add the key') : t('Cambiar o quitar la clave', 'Change or remove the key')))),
     const Divider(height: 32),
     _title(context, t('Datos e imágenes', 'Data and pictures')), const SizedBox(height: 8),
     Text(t(

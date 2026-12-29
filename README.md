@@ -8,7 +8,7 @@ App para coleccionistas de monedas de 2 €, para Android y iPhone. En español 
 
 - **Explorar:** 1.009 emisiones de 25 países, por país, año, tema y tipo, con fecha, tirada, cecas alemanas y rareza por tirada.
 - **Rareza:** cinco clases según la tirada, con su explicación, un filtro y las más raras primero.
-- **Precios:** cada moneda abre sus ventas cerradas en eBay. La app no guarda precios: eBay solo da esos datos a socios aprobados.
+- **Precios:** valor estimado por estado, de Numista, con la clave gratuita de cada uno (2.000 consultas al mes), y un enlace a las ventas cerradas en eBay.
 - **Mi colección:** cuántas tienes de cada una, su estado y tus propias fotos; cuántas te faltan y cuáles tienes repetidas.
 - **Qué cuenta como una moneda:** cada usuario elige entre contar por diseño, o por diseño, año y ceca. Cambiarlo no pierde nada.
 - **Amigos:** se envía la colección en un archivo; el amigo la ve sin poder tocarla, y la app dice qué repetidas os podéis cambiar.
@@ -19,6 +19,7 @@ Los datos se guardan solo en el móvil. Aún no hay cuentas ni colección compar
 
 - `lib/domain.dart`: monedas, huecos, progreso, rareza y el archivo compartido. Sin pantallas y con pruebas.
 - `lib/store.dart`: lo que se guarda (SQLite, ajustes y fotos).
+- `lib/prices.dart`: los precios de Numista.
 - `lib/coin_art.dart`: la imagen de cada moneda, o su dibujo si no la hay.
 - `lib/screens.dart`: las pantallas.
 - `tools/build_catalogue.py`: genera `assets/catalogue.json`, que no se edita a mano.
@@ -29,7 +30,7 @@ Los datos se guardan solo en el móvil. Aún no hay cuentas ni colección compar
 - **Corrientes:** tiradas de las páginas de Wikipedia sobre las monedas de cada país (CC BY-SA 4.0). Están incompletas: Alemania llega a 2016, Grecia a 2012, Luxemburgo a 2018 y San Marino a 2019; los demás, a entre 2020 y 2026.
 - **Imágenes:** las del BCE, recortadas y con el mismo tono. **No están en Git y no se pueden publicar todavía:** cada cara nacional tiene derechos de su país emisor y muchos exigen permiso. Se descargan con `tools/fetch_pictures.py`; sin ellas, la app dibuja una ilustración propia.
 - **Antes de Google Play o App Store:** conseguir los permisos, o dejar solo las imágenes de los países que lo autoricen. Los contactos están en el [documento de la Comisión Europea](https://economy-finance.ec.europa.eu/euro/euro-coins-and-notes/copyright-and-reproduction-rules-euro-coins-and-notes_en).
-- **Numista** no se usa: sus condiciones no dejan guardar tiradas ni precios en una app pública.
+- **Numista:** solo para los precios. Guardarlos en el móvil vale únicamente mientras la app sea personal. **Antes de publicarla** hay que dejar de guardarlos y poner la clave en un servidor ([condiciones](https://en.numista.com/api/license.php)).
 
 ## Compilar
 

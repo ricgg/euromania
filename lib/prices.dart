@@ -1,0 +1,116 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'domain.dart';
+
+/// What Numista estimates a piece is worth, by grade ("vf", "xf", "unc"…), in euros.
+class Price {
+  Price(this.typeId, this.title, this.byGrade, this.at);
+  final int typeId;
+  final String title;
+  final Map<String, double> byGrade;
+  final DateTime at;
+
+  static const grades = ['g', 'vg', 'f', 'vf', 'xf', 'au', 'unc'];
+
+  /// For the grade the collector chose. Without one, or for a proof, there is no single figure to give.
+  double? worth(String grade) => switch (grade) { 'C' => byGrade['xf'] ?? byGrade['vf'], 'UNC' || 'BU' => byGrade['unc'], _ => null };
+}
+
+/// A coin of Numista's catalogue that may be ours.
+class Candidate {
+  Candidate(this.id, this.title);
+  final int id;
+  final String title;
+}
+
+enum Trouble { noKey, badKey, quota, offline, notFound, unexpected }
+
+class PriceException implements Exception {
+  PriceException(this.trouble);
+  final Trouble trouble;
+  String get message => switch (trouble) {
+    Trouble.noKey => t('Falta la clave de Numista: ponla en Ajustes', 'The Numista key is missing: add it in Settings'),
+    Trouble.badKey => t('Numista no acepta la clave: revísala en Ajustes', 'Numista does not accept the key: check it in Settings'),
+    Trouble.quota => t('Se han acabado las consultas gratis de este mes', 'This month\'s free requests are used up'),
+    Trouble.offline => t('No hay conexión con Numista', 'Numista cannot be reached'),
+    Trouble.notFound => t('Numista no tiene esta moneda con ese año', 'Numista does not have this coin for that year'),
+    Trouble.unexpected => t('Numista ha respondido algo inesperado', 'Numista gave an unexpected answer'),
+  };
+}
+
+/// Numista's API (https://en.numista.com/api/doc/). For a private build with the collector's own key:
+/// a published app must keep the key on a server and may not store the prices.
+class Numista {
+  Numista(this._client);
+  final http.Client _client;
+  Map<String, String>? _issuers;
+
+  Future<dynamic> _get(String key, String path, [Map<String, String> query = const {}]) async {
+    if (key.isEmpty) throw PriceException(Trouble.noKey);
+    final http.Response r;
+    try {
+      r = await _client.get(Uri.https('api.numista.com', '/v3$path', {'lang': 'en', ...query}), headers: {'Numista-API-Key': key}).timeout(const Duration(seconds: 20));
+    } catch (_) { throw PriceException(Trouble.offline); }
+    switch (r.statusCode) {
+      case 200: break;
+      case 401 || 403: throw PriceException(Trouble.badKey);
+      case 404: throw PriceException(Trouble.notFound);
+      case 429: throw PriceException(Trouble.quota);
+      default: throw PriceException(Trouble.unexpected);
+    }
+    try { return jsonDecode(utf8.decode(r.bodyBytes)); } on FormatException { throw PriceException(Trouble.unexpected); }
+  }
+
+  Future<T> _read<T>(FutureOr<T> Function() body) async {
+    try { return await body(); } on TypeError { throw PriceException(Trouble.unexpected); }
+  }
+
+  Future<String> _issuer(String key, String cc) => _read(() async {
+    final all = _issuers ??= {for (final i in (await _get(key, '/issuers'))['issuers']) i['code'] as String: fold(i['name'] as String)};
+    final name = fold(countryNameEn(cc));
+    // "Germany, Federal Republic of" is Germany; "German States" is not.
+    final code = all.entries.where((e) => e.value == name).firstOrNull ?? all.entries.where((e) => e.value.startsWith('$name,') || e.value.startsWith('$name (')).firstOrNull;
+    if (code == null) throw PriceException(Trouble.notFound);
+    return code.key;
+  });
+
+  /// The 2 euro coins of that country and year, the likeliest first.
+  Future<List<Candidate>> candidates(String key, Coin c) => _read(() async {
+    final found = await _get(key, '/types', {'issuer': await _issuer(key, c.cc), 'q': '2 euro', 'year': '${c.year}', 'count': '100'});
+    final list = [for (final x in found['types']) if (RegExp(r'^2 euros?\b(?! cent)', caseSensitive: false).hasMatch(x['title'])) Candidate(x['id'], x['title'])];
+    if (list.isEmpty) throw PriceException(Trouble.notFound);
+    final score = {for (final x in list) x: likeness(c, x.title)};
+    return list..sort((a, b) => score[b]!.compareTo(score[a]!));
+  });
+
+  Future<Price> price(String key, Piece p, Candidate type) => _read(() async {
+    final issues = [for (final i in await _get(key, '/types/${type.id}/issues')) if ((i['gregorian_year'] ?? i['year']) == p.coin.year && (p.mint.isEmpty || i['mint_letter'] == p.mint)) i as Map];
+    if (issues.isEmpty) throw PriceException(Trouble.notFound);
+    // Varieties, proofs and errors carry a comment: the plain coin is the one without.
+    final issue = issues.firstWhere((i) => (i['comment'] ?? '') == '', orElse: () => issues.first);
+    final r = await _get(key, '/types/${type.id}/issues/${issue['id']}/prices', {'currency': 'EUR'});
+    if (r['currency'] != 'EUR') throw PriceException(Trouble.unexpected);
+    return Price(type.id, type.title, {for (final x in r['prices']) x['grade'] as String: (x['price'] as num).toDouble()}, DateTime.now());
+  });
+}
+
+const _common = {'euro', 'euros', 'the', 'and', 'for', 'from', 'with', 'anniversary', 'years', 'year', 'since', 'birth', 'death', 'first', 'coin'};
+Set<String> _words(String s) => {for (final w in fold(s).split(RegExp(r'[^a-z0-9]+'))) if (w.length > 2 && !_common.contains(w)) w};
+
+/// How far a Numista title speaks of the same subject, from 0 to 1. Ordinary coins are named by portrait or map.
+double likeness(Coin c, String title) {
+  final theirs = _words(title);
+  if (!c.commemorative) return theirs.isEmpty || RegExp(r'\bmap\b|portrait|effigy|type', caseSensitive: false).hasMatch(title) ? 1 : 0;
+  if (theirs.isEmpty) return 0;
+  final subject = _words(c.en ?? ''), all = {...subject, ..._words(c.descEn ?? '')};
+  return theirs.map((w) => subject.contains(w) ? 1.0 : all.contains(w) ? 0.6 : 0.0).reduce((a, b) => a + b) / theirs.length;
+}
+
+/// Whether the first is clear enough not to ask. A wrong price is worse than a question.
+bool isClear(Coin c, List<Candidate> l) {
+  final best = likeness(c, l.first.title), next = l.length < 2 ? 0 : likeness(c, l[1].title);
+  return best >= 0.5 && best - next >= 0.3;
+}

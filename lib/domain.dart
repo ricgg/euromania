@@ -11,6 +11,7 @@ bool get isEnglish => (languageForTests ?? PlatformDispatcher.instance.locale.la
 /// Every text on screen goes through here, in both languages.
 String t(String es, String en) => isEnglish ? en : es;
 
+String euros(double v) => NumberFormat.currency(locale: isEnglish ? 'en' : 'es', symbol: '€').format(v);
 String number(int n) => NumberFormat.decimalPattern(isEnglish ? 'en' : 'es').format(n);
 
 /// One issue: a country, a year and a design.
@@ -177,6 +178,7 @@ const _countries = {
   'VA': ('Vaticano', 'Vatican City'),
 };
 String countryName(String cc) => _countries[cc] == null ? cc : t(_countries[cc]!.$1, _countries[cc]!.$2);
+String countryNameEn(String cc) => _countries[cc]?.$2 ?? cc;
 String flag(String cc) => String.fromCharCodes(cc.codeUnits.map((c) => 0x1F1E6 + c - 65));
 
 /// The file a collector sends to a friend: which pieces they have. No photos.
