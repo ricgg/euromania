@@ -27,6 +27,7 @@ Los datos se guardan en el móvil. Solo si el usuario comparte, su nombre, sus m
 - `lib/prices.dart`: los precios de Numista.
 - `lib/live.dart`: la colección compartida por ID. El documento se llama como el hash del ID y se cifra con una clave que sale de él, así que en Firebase no se puede leer. Reglas en `firestore.rules`, que se publican a mano en la consola; `python tools/check_rules.py` las comprueba en el proyecto real.
 - `lib/coin_art.dart`: la imagen de cada moneda, o su dibujo si no la hay.
+- `lib/nav_pill.dart`: la barra flotante de abajo, como la de Eraria.
 - `lib/screens.dart`: las pantallas.
 - `tools/build_catalogue.py`: genera `assets/catalogue.json`, que no se edita a mano.
 

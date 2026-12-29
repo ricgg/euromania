@@ -11,6 +11,7 @@ import 'gaps_page.dart';
 import 'item_page.dart';
 import 'items.dart';
 import 'live.dart';
+import 'nav_pill.dart';
 import 'prices.dart';
 import 'stats.dart';
 import 'stats_page.dart';
@@ -77,29 +78,43 @@ class _HomeState extends State<Home> {
 
   void go(Show show, Scope scope, {String? country, int? year}) => setState(() {
     filters..clear()..country = country..year = year..show = show..scope = scope..order = Order.year;
-    visit++; tab = 0;
+    visit++; tab = 0; pill = const PillState();
   });
+
+  PillState pill = const PillState();
+
+  void open(int i) => setState(() { tab = i; pill = const PillState(); });
+
+  /// The page scrolling, not a row of filters nor a bounce past its ends.
+  bool _scrolled(ScrollUpdateNotification n) {
+    if (n.metrics.axis != Axis.vertical || MediaQuery.disableAnimationsOf(context)) return false;
+    final end = n.metrics.maxScrollExtent, to = n.metrics.pixels.clamp(0.0, end), next = pill.scrolled((n.metrics.pixels - (n.scrollDelta ?? 0)).clamp(0.0, end), to);
+    if (next.compact != pill.compact) { setState(() => pill = next); } else { pill = next; }
+    return false;
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = widget.store;
     return PopScope(
       canPop: tab == 0,
-      onPopInvokedWithResult: (done, _) { if (!done) setState(() => tab = 0); },
+      onPopInvokedWithResult: (done, _) { if (!done) open(0); },
       child: Scaffold(
-        body: SafeArea(child: ListenableBuilder(listenable: s, builder: (_, _) => IndexedStack(index: tab, children: [
+        // The page goes on under the bar, which is glass; the lists leave room for it at their end.
+        extendBody: true,
+        body: SafeArea(bottom: false, child: NotificationListener<ScrollUpdateNotification>(onNotification: _scrolled, child: ListenableBuilder(listenable: s, builder: (_, _) => IndexedStack(index: tab, children: [
           Explorer(s, filters, key: ValueKey(visit)), CollectionView(s, go), FriendsView(s), SettingsView(s),
-        ]))),
-        bottomNavigationBar: NavigationBar(selectedIndex: tab, onDestinationSelected: (i) => setState(() => tab = i), destinations: [
-          NavigationDestination(icon: const Icon(Icons.search), label: t('Explorar', 'Explore')),
-          NavigationDestination(icon: const Icon(Icons.collections_bookmark), label: t('Mi colección', 'Collection')),
-          NavigationDestination(icon: const Icon(Icons.group), label: t('Amigos', 'Friends')),
-          NavigationDestination(icon: const Icon(Icons.settings), label: t('Ajustes', 'Settings')),
+        ])))),
+        bottomNavigationBar: NavPill(index: tab, compact: pill.compact, onTap: open, items: [
+          (Icons.search_rounded, t('Explorar', 'Explore')), (Icons.collections_bookmark_outlined, t('Mi colección', 'Collection')), (Icons.group_outlined, t('Amigos', 'Friends')), (Icons.settings_outlined, t('Ajustes', 'Settings')),
         ]),
       ),
     );
   }
 }
+
+/// The margins of a tab's list, with room at the end for the floating bar.
+EdgeInsets _page(BuildContext c) => EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(c).bottom);
 
 /// The album. With a [friend] it shows what they have, read-only.
 class Explorer extends StatefulWidget {
@@ -185,7 +200,7 @@ class _ExplorerState extends State<Explorer> {
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: columns, mainAxisSpacing: gap, crossAxisSpacing: gap, mainAxisExtent: cell + 8 + text.scale(54)),
                   itemCount: items.length, itemBuilder: (_, i) => _Card(s, items[i], owned, widget.friend))),
               ],
-              const SliverToBoxAdapter(child: SizedBox(height: 16)),
+              SliverToBoxAdapter(child: SizedBox(height: 16 + MediaQuery.paddingOf(context).bottom)),
             ]);
           })),
     ]);
@@ -272,7 +287,7 @@ class _CollectionViewState extends State<CollectionView> {
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [if (name != null) Text(name, style: const TextStyle(fontWeight: FontWeight.w600)), _bar(p.fraction)])),
       Text('${p.have}/${p.total}'),
     ])));
-    return ListView(padding: const EdgeInsets.all(16), children: [
+    return ListView(padding: _page(context), children: [
       if (widget.store.visible == Scope.all) ...[
         Wrap(spacing: 8, children: [for (final s in Scope.values) ChoiceChip(label: Text(scopeName(s)), selected: scope == s, showCheckmark: false, onSelected: (_) => setState(() => picked = s))]),
         const SizedBox(height: 8),
@@ -607,7 +622,7 @@ class _FriendsViewState extends State<FriendsView> {
   });
 
   @override
-  Widget build(BuildContext context) => RefreshIndicator(onRefresh: refresh, child: ListView(padding: const EdgeInsets.all(16), physics: const AlwaysScrollableScrollPhysics(), children: [
+  Widget build(BuildContext context) => RefreshIndicator(onRefresh: refresh, child: ListView(padding: _page(context), physics: const AlwaysScrollableScrollPhysics(), children: [
     if (busy) const LinearProgressIndicator(),
     _title(context, t('Compartir mi colección', 'Share my collection')), const SizedBox(height: 12),
     TextField(controller: name, maxLength: 40, onChanged: s.setName, decoration: InputDecoration(border: const OutlineInputBorder(), counterText: '', labelText: t('Tu nombre, como lo verá tu amigo', 'Your name, as your friend will see it'))),
@@ -740,7 +755,7 @@ class SettingsView extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
+  Widget build(BuildContext context) => ListView(padding: _page(context), children: [
     _title(context, t('Qué cuenta como una moneda', 'What counts as one coin')), const SizedBox(height: 4),
     RadioGroup<CountBy>(groupValue: store.countBy, onChanged: (v) { if (v != null) store.setCountBy(v); }, child: Column(children: [
       RadioListTile(value: CountBy.design, title: Text(t('Por diseño', 'By design')), subtitle: Text(t('Con una basta, sea del año o la ceca que sea.', 'One is enough, whatever its year or mint.'))),

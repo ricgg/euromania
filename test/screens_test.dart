@@ -4,6 +4,7 @@ import 'package:euromania/domain.dart';
 import 'package:euromania/europe_map.dart';
 import 'package:euromania/item_page.dart';
 import 'package:euromania/items.dart';
+import 'package:euromania/nav_pill.dart';
 import 'package:euromania/prices.dart';
 import 'package:euromania/screens.dart';
 import 'package:euromania/stats_page.dart';
@@ -308,6 +309,26 @@ void main() {
       await touch(450, 560); expect(find.textContaining('Alemania · ninguna moneda'), findsOneWidget);
       await touch(400, 200); expect(find.text('2 de 25 países'), findsOneWidget, reason: 'the sea');
     }
+  });
+
+  testWidgets('the bar shrinks on the way down, comes back on the way up or at a touch, and hides nothing', (tester) async {
+    final s = await pump(tester);
+    Size size() => tester.getSize(find.descendant(of: find.byType(NavPill), matching: find.byType(BackdropFilter)));
+    expect(size(), const Size(328, 64));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -400)); await tester.pumpAndSettle(); expect(size(), const Size(240, 48));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 60)); await tester.pumpAndSettle(); expect(size(), const Size(328, 64));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -400)); await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.settings_outlined)); await tester.pumpAndSettle(); expect(size(), const Size(328, 64)); expect(find.text('Qué cuenta como una moneda'), findsOneWidget);
+    // The last thing of a page can be scrolled clear of it.
+    await tester.scrollUntilVisible(find.text('Licencias de software'), 300, scrollable: find.byType(Scrollable).last); await tester.drag(find.byType(Scrollable).last, const Offset(0, -600)); await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.text('Licencias de software')).dy, lessThan(740 - 12 - 48)); expect(s.slots, isNotEmpty);
+  });
+
+  test('a scroll flips the bar only once it has gone far enough one way', () {
+    var p = const PillState().scrolled(100, 106); expect(p.compact, isFalse);
+    p = p.scrolled(106, 111); expect(p.compact, isTrue);
+    p = p.scrolled(111, 105); expect(p.compact, isTrue); p = p.scrolled(105, 100); expect(p.compact, isFalse);
+    expect(const PillState(compact: true, travel: 50).scrolled(40, 20).compact, isFalse, reason: 'near the top it is always open');
   });
 
   testWidgets('one button clears every filter', (tester) async {
