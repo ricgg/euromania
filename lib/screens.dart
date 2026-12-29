@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'coin_art.dart';
 import 'collect.dart';
 import 'domain.dart';
+import 'filters.dart';
 import 'gaps_page.dart';
 import 'item_page.dart';
 import 'items.dart';
@@ -23,29 +24,6 @@ import 'style.dart';
 import 'update.dart';
 
 const _green = Color(0xFF1F7A4D);
-
-class Filters {
-  String query = '';
-  Scope scope = Scope.all;
-  Show show = Show.all;
-  Rarity? rarity;
-
-  /// In cents.
-  int? face;
-  Order order = Order.year;
-
-  /// Whether any coin may be hidden. The order hides none, so it does not count and clearing keeps it.
-  bool get active => query.isNotEmpty || scope != Scope.all || show != Show.all || country != null || year != null || rarity != null || face != null;
-  void clear() { query = ''; scope = Scope.all; show = Show.all; country = null; year = null; rarity = null; face = null; }
-
-  String? country;
-
-  /// The last year of a design made in several, which is the heading it goes under.
-  int? year;
-}
-
-String scopeName(Scope s) => switch (s) { Scope.all => t('Todas', 'All'), Scope.commemorative => t('Conmemorativas', 'Commemorative'), Scope.ordinary => t('Series', 'Series') };
-String showName(Show s, {bool friend = false}) => switch (s) { Show.all => t('Todas', 'All'), Show.owned => friend ? t('Tiene', 'Owned') : t('Tengo', 'Owned'), Show.missing => friend ? t('Le faltan', 'Missing') : t('Me faltan', 'Missing'), Show.repeated => t('Repetidas', 'Repeated') };
 
 String daysOf(int n) => n == 1 ? t('1 día', '1 day') : t('$n días', '$n days');
 String agoOf(int n) => n <= 0 ? t('hoy', 'today') : t('hace ${daysOf(n)}', '${daysOf(n)} ago');
@@ -96,7 +74,7 @@ class _HomeState extends State<Home> {
   int visit = 0;
 
   void go(Show show, Scope scope, {String? country, int? year}) => setState(() {
-    filters..clear()..country = country..year = year..show = show..scope = scope..order = Order.year;
+    filters..clear()..countries = {?country}..years = {?year}..show = show..scope = scope..order = Order.year;
     visit++; tab = 0; pill = const PillState();
   });
 
@@ -167,22 +145,19 @@ class _ExplorerState extends State<Explorer> {
   void clear() { search.clear(); FocusManager.instance.primaryFocus?.unfocus(); change(f.clear); }
   void change(VoidCallback edit) { setState(edit); if (scroll.hasClients) scroll.jumpTo(0); }
 
-  Widget choice<T>(String label, bool active, List<(T, String)> options, ValueChanged<T> pick) => MenuAnchor(
-    menuChildren: [for (final (v, name) in options) MenuItemButton(onPressed: () => change(() => pick(v)), child: Text(name))],
-    builder: (_, menu, _) => FilterChip(
-      selected: active, showCheckmark: false, onSelected: (_) => menu.isOpen ? menu.close() : menu.open(),
-      label: Row(mainAxisSize: MainAxisSize.min, children: [Text(label), const SizedBox(width: 2), const Icon(Icons.expand_more_rounded, size: 18)])),
-  );
+  Future<void> _filter(Map<String, int> owned) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final v = await showFilters(context, now: f, slots: widget.store.slots, owned: owned, visible: widget.store.visible);
+    if (v != null && mounted) change(() => f.take(v));
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = widget.store, owned = widget.friend?.pieces ?? s.owned, friend = widget.friend != null;
     // Settled in the settings: there is nothing left to pick here.
     if (s.visible != Scope.all) f.scope = Scope.all;
-    final series = s.visible != Scope.commemorative && f.scope != Scope.commemorative;
-    if (!series) f.face = null;
     final countries = {for (final x in s.slots) x.coin.cc}.toList()..sort((a, b) => fold(countryName(a)).compareTo(fold(countryName(b))));
-    final list = s.slots.where((x) => (f.country == null || x.coin.cc == f.country) && (f.year == null || x.years.last == f.year) && x.inScope(f.scope) && x.shown(f.show, owned) && (f.face == null || x.coin.face == f.face) && (f.rarity == null || rarity(x.mintage) == f.rarity) && x.matches(f.query)).toList();
+    final list = [for (final x in s.slots) if (f.passes(x, owned)) x];
     final byYear = <int, List<Slot>>{};
     for (final x in list) { (byYear[x.years.last] ??= []).add(x); }
     final order = {for (final (i, c) in countries.indexed) c: i};
@@ -202,22 +177,23 @@ class _ExplorerState extends State<Explorer> {
     final text = MediaQuery.textScalerOf(context);
     return Column(children: [
       if (!friend) Padding(padding: const EdgeInsets.fromLTRB(16, 12, 20, 0), child: PageTitle(t('Explorar', 'Explore'), note: list.length == 1 ? t('1 moneda', '1 coin') : t('${number(list.length)} monedas', '${number(list.length)} coins'))),
-      Padding(padding: EdgeInsets.fromLTRB(16, friend ? 12 : 0, 16, 8), child: SearchBar(
-        controller: search, hintText: t('País, año o tema', 'Country, year or subject'), leading: Icon(Icons.search_rounded, color: Theme.of(context).colorScheme.onSurfaceVariant),
-        onChanged: (v) => change(() => f.query = v),
-        trailing: [if (f.query.isNotEmpty) IconButton(tooltip: t('Borrar', 'Clear'), icon: const Icon(Icons.close), onPressed: () { search.clear(); change(() => f.query = ''); })],
-      )),
-      Align(alignment: Alignment.centerLeft, child: SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16), child: Row(spacing: 8, children: [
-        if (f.active) ActionChip(avatar: const Icon(Icons.close_rounded), label: Text(t('Borrar filtros', 'Clear filters')), onPressed: clear),
-        choice<String?>(f.country == null ? t('País', 'Country') : '${flag(f.country!)} ${countryName(f.country!)}', f.country != null,
-          [(null, t('Todos los países', 'All countries')), for (final c in countries) (c, '${flag(c)}  ${countryName(c)}')], (v) => f.country = v),
-        choice<int?>(f.year == null ? t('Año', 'Year') : '${f.year}', f.year != null, [(null, t('Todos los años', 'All years')), for (final y in {for (final x in s.slots) x.years.last}.toList()..sort((a, b) => b - a)) (y, '$y')], (v) => f.year = v),
-        choice<Show>(f.show == Show.all ? (friend ? t('Tiene / Faltan', 'Owned / Missing') : t('Tengo / Faltan', 'Owned / Missing')) : showName(f.show, friend: friend), f.show != Show.all, [for (final v in Show.values) (v, showName(v, friend: friend))], (v) => f.show = v),
-        if (s.visible == Scope.all) choice<Scope>(f.scope == Scope.all ? t('Tipo', 'Type') : scopeName(f.scope), f.scope != Scope.all, [for (final v in Scope.values) (v, scopeName(v))], (v) => f.scope = v),
-        if (series) choice<int?>(f.face == null ? t('Valor', 'Value') : faceName(f.face!), f.face != null, [(null, t('Todos', 'All')), for (final v in seriesFaces) (v, faceName(v))], (v) => f.face = v),
-        choice<Rarity?>(f.rarity == null ? t('Rareza', 'Rarity') : rarityName(f.rarity!), f.rarity != null, [(null, t('Todas', 'All')), for (final r in Rarity.values) (r, '${rarityName(r)}  ·  ${rarityRange(r)}')], (v) => f.rarity = v),
-        choice<Order>(f.order == Order.year ? t('Orden: año', 'Order: year') : t('Orden: rareza', 'Order: rarity'), f.order != Order.year, [(Order.year, t('Más recientes primero', 'Newest first')), (Order.rarity, t('Más raras primero', 'Rarest first'))], (v) => f.order = v),
-        IconButton(tooltip: t('Qué significa la rareza', 'What rarity means'), icon: const Icon(Icons.info_outline), onPressed: () => showRarityInfo(context, f.rarity)),
+      Padding(padding: EdgeInsets.fromLTRB(16, friend ? 12 : 0, 16, 8), child: Row(spacing: 8, children: [
+        Expanded(child: SearchBar(
+          controller: search, hintText: t('País, año o tema', 'Country, year or subject'), leading: Icon(Icons.search_rounded, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          onChanged: (v) => change(() => f.query = v),
+          trailing: [if (f.query.isNotEmpty) IconButton(tooltip: t('Borrar', 'Clear'), icon: const Icon(Icons.close), onPressed: () { search.clear(); change(() => f.query = ''); })],
+        )),
+        FilterButton(count: f.picked, onPressed: () => _filter(owned)),
+      ])),
+      Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 4), child: Segments(options: [for (final v in Show.values) (v, showName(v, friend: friend), showName(v, friend: friend))], value: f.show, onChanged: (v) => change(() => f.show = v))),
+      if (f.active || f.order != Order.year) Align(alignment: Alignment.centerLeft, child: SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(16, 6, 16, 2), child: Row(spacing: 8, children: [
+        if (f.scope != Scope.all) PickedChip(scopeName(f.scope), () => change(() => f.scope = Scope.all)),
+        for (final v in f.years) PickedChip('$v', () => change(() => f.years.remove(v))),
+        for (final v in f.countries) PickedChip('${flag(v)} ${countryName(v)}', () => change(() => f.countries.remove(v))),
+        for (final v in f.faces) PickedChip(faceShort(v), () => change(() => f.faces.remove(v))),
+        for (final v in f.rarities) PickedChip(rarityName(v), () => change(() => f.rarities.remove(v))),
+        if (f.order != Order.year) PickedChip(orderName(f.order), () => change(() => f.order = Order.year)),
+        if (f.active) TextButton(onPressed: clear, child: Text(t('Borrar filtros', 'Clear filters'))),
       ]))),
       Expanded(child: list.isEmpty
         ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Column(mainAxisSize: MainAxisSize.min, spacing: 12, children: [
@@ -432,6 +408,19 @@ void openItem(BuildContext context, Store store, Item i) {
   Navigator.push(context, MaterialPageRoute<void>(builder: (_) => slot == null ? ItemPage(store, i.id) : DetailPage(store, slot, null)));
 }
 
+/// A coin whose details were written before does not go without asking.
+Future<void> removeOne(BuildContext context, Store store, String piece) async {
+  final i = store.lastOf(piece);
+  if (i == null) return;
+  if (!i.blank) {
+    final yes = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text(t('¿Quitar ${store.nameOf(i)}?', 'Remove ${store.nameOf(i)}?')),
+      content: Text(t('Tiene una ficha con datos${i.summary.isEmpty ? '' : ' (${i.summary})'}, que se borrará con sus fotos.', 'It has details${i.summary.isEmpty ? '' : ' (${i.summary})'}, which are deleted with its photos.')),
+      actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('Cancelar', 'Cancel'))), TextButton(onPressed: () => Navigator.pop(c, true), child: Text(t('Quitar', 'Remove')))]));
+    if (yes != true) return;
+  }
+  await store.deleteItem(i.id);
+}
+
 class DetailPage extends StatelessWidget {
   const DetailPage(this.store, this.slot, this.friend, {super.key});
   final Store store;
@@ -483,22 +472,9 @@ class DetailPage extends StatelessWidget {
         for (final p in slot.pieces) Padding(padding: const EdgeInsets.only(bottom: gapS), child: _piece(context, p)),
         if (c.commemorative && c.description != null) ...[const SizedBox(height: 18), SectionTitle(t('El diseño real', 'The real design')), Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text(c.description!, style: text.bodyMedium?.copyWith(height: 1.55)))],
         const SizedBox(height: 16),
-        Text((c.commemorative ? t('Fuente: Banco Central Europeo. ', 'Source: European Central Bank. ') : t('Tiradas: Wikipedia (CC BY-SA). ', 'Mintages: Wikipedia (CC BY-SA). ')) + (hasPicture(c) ? t('Imagen: BCE, recortada y con el tono igualado.', 'Picture: ECB, cropped and colour-matched.') : t('La imagen es una ilustración propia.', 'The picture is our own illustration.')), style: text.bodySmall),
+        Text((c.commemorative ? t('Fuente: Banco Central Europeo. ', 'Source: European Central Bank. ') : t('Tiradas: Wikipedia (CC BY-SA). ', 'Mintages: Wikipedia (CC BY-SA). ')) + (hasPicture(c) ? t('Imagen: BCE u otra fuente de las que salen en Ajustes, recortada y con el tono igualado.', 'Picture: ECB or another of the sources in Settings, cropped and colour-matched.') : t('La imagen es una ilustración propia.', 'The picture is our own illustration.')), style: text.bodySmall),
       ]))),
     );
-  }
-
-  /// A coin whose details were written before does not go without asking.
-  Future<void> _removeOne(BuildContext context, String piece) async {
-    final i = store.lastOf(piece);
-    if (i == null) return;
-    if (!i.blank) {
-      final yes = await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text(t('¿Quitar ${store.nameOf(i)}?', 'Remove ${store.nameOf(i)}?')),
-        content: Text(t('Tiene una ficha con datos${i.summary.isEmpty ? '' : ' (${i.summary})'}, que se borrará con sus fotos.', 'It has details${i.summary.isEmpty ? '' : ' (${i.summary})'}, which are deleted with its photos.')),
-        actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('Cancelar', 'Cancel'))), TextButton(onPressed: () => Navigator.pop(c, true), child: Text(t('Quitar', 'Remove')))]));
-      if (yes != true) return;
-    }
-    await store.deleteItem(i.id);
   }
 
   Widget _piece(BuildContext context, Piece p) {
@@ -513,7 +489,7 @@ class DetailPage extends StatelessWidget {
         if (friend != null) Text(theirs == 0 ? t('Le falta', 'Missing') : '×$theirs', style: const TextStyle(fontWeight: FontWeight.bold))
         else if (store.profiles) FilledButton.icon(onPressed: () => store.addItem(p.key), icon: const Icon(Icons.add), label: Text(t('Añadir', 'Add')))
         else ...[
-          IconButton.filledTonal(tooltip: t('Quitar una', 'Remove one'), onPressed: mine.isEmpty ? null : () => _removeOne(context, p.key), icon: const Icon(Icons.remove)),
+          IconButton.filledTonal(tooltip: t('Quitar una', 'Remove one'), onPressed: mine.isEmpty ? null : () => removeOne(context, store, p.key), icon: const Icon(Icons.remove)),
           Container(constraints: const BoxConstraints(minWidth: 40), alignment: Alignment.center, child: Text('${mine.length}', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
           IconButton.filled(tooltip: t('Añadir una', 'Add one'), onPressed: () => store.addItem(p.key), icon: const Icon(Icons.add)),
         ],
@@ -859,7 +835,7 @@ class SettingsView extends StatelessWidget {
     const SizedBox(height: gapL),
     SectionTitle(t('Precios', 'Prices'), trailing: IconButton(tooltip: t('Qué es Numista y cómo conseguir la clave', 'What Numista is and how to get the key'), icon: const Icon(Icons.info_outline), onPressed: () => _numista(context, store))),
     Box(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    Text(store.numistaKey.isEmpty ? t('Para ver cuánto vale cada moneda hace falta una clave gratuita de Numista. Te explicamos cómo sacarla.', 'Seeing what each coin is worth takes a free Numista key. Here is how to get it.')
+    Text(store.keyUnreadable ? t('Tu clave está guardada, pero el móvil no ha dejado leerla. Cierra la app y ábrela otra vez; si sigue igual, ponla de nuevo.', 'Your key is saved, but the phone would not let it be read. Close the app and open it again; if nothing changes, enter it again.') : store.numistaKey.isEmpty ? t('Para ver cuánto vale cada moneda hace falta una clave gratuita de Numista. Te explicamos cómo sacarla.', 'Seeing what each coin is worth takes a free Numista key. Here is how to get it.')
       : t('La clave de Numista está guardada en este móvil.', 'The Numista key is saved on this phone.')),
     const SizedBox(height: 8),
     Wrap(spacing: 8, runSpacing: 8, children: [
@@ -894,8 +870,8 @@ class SettingsView extends StatelessWidget {
     UpdateSettings(updates),
     SectionTitle(t('Datos e imágenes', 'Data and pictures')),
     Text(t(
-      'Conmemorativas: Banco Central Europeo, que ofrece esta información gratis en ecb.europa.eu. Algunos títulos en español son traducción nuestra.\n\nMonedas corrientes: tiradas de Wikipedia (CC BY-SA 4.0). Faltan los años más recientes de algunos países, y donde pone «solo en carteras» no salió a la calle.\n\nImágenes: Banco Central Europeo, recortadas y con el tono igualado. El diseño de cada cara nacional es de su país emisor. Donde falta la imagen hay una ilustración propia. El gráfico ampliado usa TradingView Lightweight Charts™, © 2025 TradingView, Inc. (tradingview.com). Euromania no tiene relación con el BCE ni con ningún emisor.\n\nCatálogo de diciembre de 2026.',
-      'Commemoratives: European Central Bank, which offers this information free of charge at ecb.europa.eu. A few Spanish titles are our translation.\n\nOrdinary coins: mintages from Wikipedia (CC BY-SA 4.0). The latest years are missing for a few countries, and "sets only" means it was not put into circulation.\n\nPictures: European Central Bank, cropped and colour-matched. The design of each national side belongs to its issuing country. Where there is no picture, the illustration is ours. The expanded chart uses TradingView Lightweight Charts™, © 2025 TradingView, Inc. (tradingview.com). Euromania is not affiliated with the ECB or any issuer.\n\nCatalogue of December 2026.')),
+      'Conmemorativas: Banco Central Europeo, que ofrece esta información gratis en ecb.europa.eu. Algunos títulos en español son traducción nuestra.\n\nMonedas corrientes: tiradas de Wikipedia (CC BY-SA 4.0). Faltan los años más recientes de algunos países, y donde pone «solo en carteras» no salió a la calle.\n\nImágenes: Banco Central Europeo, Comisión Europea y, en Finlandia desde 2007 y Bélgica 2009, Gerd Seyffert en Wikipedia, recortadas y con el tono igualado. El diseño de cada cara nacional es de su país emisor. Donde falta la imagen hay una ilustración propia. El gráfico ampliado usa TradingView Lightweight Charts™, © 2025 TradingView, Inc. (tradingview.com). Euromania no tiene relación con el BCE ni con ningún emisor.\n\nCatálogo de diciembre de 2026.',
+      'Commemoratives: European Central Bank, which offers this information free of charge at ecb.europa.eu. A few Spanish titles are our translation.\n\nOrdinary coins: mintages from Wikipedia (CC BY-SA 4.0). The latest years are missing for a few countries, and "sets only" means it was not put into circulation.\n\nPictures: European Central Bank, European Commission and, for Finland from 2007 and Belgium 2009, Gerd Seyffert on Wikipedia, cropped and colour-matched. The design of each national side belongs to its issuing country. Where there is no picture, the illustration is ours. The expanded chart uses TradingView Lightweight Charts™, © 2025 TradingView, Inc. (tradingview.com). Euromania is not affiliated with the ECB or any issuer.\n\nCatalogue of December 2026.')),
     const SizedBox(height: 16),
     OutlinedButton(onPressed: () => showLicensePage(context: context, applicationName: 'Euromania'), child: Text(t('Licencias de software', 'Software licences'))),
   ]);

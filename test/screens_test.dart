@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:euromania/domain.dart';
 import 'package:euromania/europe_map.dart';
+import 'package:euromania/filters.dart';
 import 'package:euromania/item_page.dart';
 import 'package:euromania/items.dart';
 import 'package:euromania/main.dart';
@@ -137,11 +138,13 @@ void main() {
   testWidgets('rarity can be filtered, sorted and explained', (tester) async {
     await pump(tester);
     Future<void> press(Finder f) async { await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }
-    await press(find.text('Rareza')); await press(find.textContaining('Muy rara  ·'));
-    await press(find.text('Orden: año')); await press(find.text('Más raras primero'));
-    expect(find.text('Más raras primero'), findsOneWidget);
-    await press(find.byTooltip('Qué significa la rareza'));
+    await press(find.byTooltip('Filtros')); final page = find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.text('Muy rara'), 200, scrollable: page); await press(find.text('Muy rara')); await press(find.byTooltip('Qué significa la rareza'));
     expect(find.text('Hasta 25.000'), findsOneWidget); expect(find.text('Más de 2.000.000'), findsOneWidget);
+    await tester.tapAt(const Offset(180, 10)); await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Más raras primero'), 200, scrollable: page); await press(find.text('Más raras primero')); await press(find.textContaining(RegExp(r'^Ver .* monedas$')));
+    expect(find.byType(BottomSheet), findsNothing); expect(find.byType(PickedChip), findsNWidgets(2)); expect(find.byTooltip('Filtros: 1 puestos'), findsOneWidget);
+    await press(find.widgetWithText(PickedChip, 'Muy rara')); expect(find.byTooltip('Filtros'), findsOneWidget);
   });
 
   testWidgets('the collection goes by country or by year, down to its coins', (tester) async {
@@ -305,10 +308,10 @@ void main() {
     await s.addItem(ordinary.key); await tester.pumpAndSettle();
     Future<void> tab(String name) async { await tester.tap(find.text(name).last); await tester.pumpAndSettle(); }
     Future<void> press(Finder f) async { await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }
-    await press(find.text('Tipo')); await press(find.text('Series').last); expect(find.text('Borrar filtros'), findsOneWidget);
+    await press(find.byTooltip('Filtros')); await press(find.text('Series')); await press(find.textContaining(RegExp(r'^Ver .* monedas$'))); expect(find.widgetWithText(PickedChip, 'Series'), findsOneWidget); expect(find.text('Borrar filtros'), findsOneWidget);
     await tab('Ajustes'); await tester.scrollUntilVisible(find.text('Solo conmemorativas de 2 €'), 100, scrollable: find.byType(Scrollable).last); await press(find.text('Solo conmemorativas de 2 €'));
     expect(s.slots.length, lessThan(all)); expect(s.slots.every((x) => x.coin.commemorative), isTrue); expect(s.items.length, 1); expect(s.slotOf(ordinary.key), isNotNull);
-    await tab('Explorar'); expect(find.text('Tipo'), findsNothing); expect(find.text('Series'), findsNothing); expect(find.text('Borrar filtros'), findsNothing); expect(find.text('2026'), findsOneWidget);
+    await tab('Explorar'); await press(find.byTooltip('Filtros')); expect(find.text('Tipo'), findsNothing); await press(find.byTooltip('Cerrar')); expect(find.text('Series'), findsNothing); expect(find.text('Borrar filtros'), findsNothing); expect(find.text('2026'), findsOneWidget);
     await tab('Mi colección'); expect(find.text('Series'), findsNothing); expect(find.text('0 / ${number(s.slots.length)}'), findsOneWidget);
     await s.setVisible(Scope.all); await tester.pumpAndSettle(); expect(s.slots.length, all); expect(find.text('Series'), findsOneWidget);
   });
@@ -404,7 +407,7 @@ void main() {
     Future<void> press(Finder f) async { await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }
     expect(find.text('Borrar filtros'), findsNothing);
     await tester.enterText(find.byType(TextField).first, 'chipre'); await tester.pumpAndSettle();
-    await press(find.text('Rareza')); await press(find.textContaining('Muy rara  ·'));
+    await press(find.byTooltip('Filtros')); for (final y in ['2024', '2023']) { await press(find.descendant(of: find.byType(BottomSheet), matching: find.text(y))); } expect(find.textContaining('Ver '), findsOneWidget); await press(find.textContaining('Ver ')); expect(find.widgetWithText(PickedChip, '2023'), findsOneWidget);
     await press(find.text('Borrar filtros'));
     expect(tester.testTextInput.isVisible, isFalse, reason: 'the keyboard must not cover the tabs');
     expect(find.text('Borrar filtros'), findsNothing); expect(find.text('chipre'), findsNothing); expect(find.text('2026'), findsOneWidget);
@@ -449,18 +452,26 @@ void main() {
     expect(find.text('Settings'), findsNWidgets(2));
   });
 
-  testWidgets('a series is filled coin by coin or at once, and it can be undone', (tester) async {
+  testWidgets('a series opens with its coins, to put in and take out one by one or all at once', (tester) async {
     final s = await pump(tester, scale: 1.3); await s.setVisible(Scope.ordinary); await tester.pumpAndSettle();
     await tester.tap(find.text('Mi colección').last); await tester.pumpAndSettle();
     expect(find.text('0 series completas'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('España'), 200, scrollable: find.byType(Scrollable).last); await tester.pumpAndSettle(); await tester.tap(find.text('España')); await tester.pumpAndSettle();
     expect(find.byType(SeriesPage), findsOneWidget); expect(find.text('0/8'), findsWidgets);
-    await tester.tap(find.text('50 c').first); await tester.pumpAndSettle();
-    expect(s.owned.keys.single, 'r-es-2025-50c'); expect(find.text('1/8'), findsOneWidget); expect(find.text('50 céntimos de 2025, añadida'), findsOneWidget);
     await tester.tap(find.byTooltip('Añadir las que faltan').first); await tester.pumpAndSettle();
-    expect(s.owned, hasLength(8)); expect(s.owned.values.toSet(), {1}); expect(find.textContaining('1 de '), findsOneWidget); expect(find.text('7 monedas añadidas'), findsOneWidget);
-    await tester.tap(find.text('Deshacer')); await tester.pumpAndSettle(); expect(s.owned.keys.single, 'r-es-2025-50c');
-    await tester.tap(find.text('50 c').first); await tester.pumpAndSettle(); expect(find.byType(DetailPage), findsOneWidget); expect(find.text('50 céntimos'), findsOneWidget);
+    expect(s.owned, hasLength(8)); expect(find.text('8 monedas añadidas'), findsOneWidget); await tester.tap(find.text('Deshacer')); await tester.pumpAndSettle(); expect(s.owned, isEmpty);
+    // The whole card opens the series, coins and all, and adds nothing.
+    await tester.tap(find.text('50 c').first); await tester.pumpAndSettle();
+    expect(find.byType(YearSetPage), findsOneWidget); expect(s.owned, isEmpty); expect(find.text('Tienes 0 de 8'), findsOneWidget);
+    Future<void> press(Finder f) async { await tester.scrollUntilVisible(f, 100, scrollable: find.byType(Scrollable).last); await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }
+    await press(find.byTooltip('Añadir una de 50 céntimos')); await press(find.byTooltip('Añadir una de 50 céntimos')); expect(s.owned, {'r-es-2025-50c': 2});
+    await press(find.byTooltip('Quitar una de 50 céntimos')); expect(s.owned, {'r-es-2025-50c': 1});
+    // One with details asks first.
+    await s.save(s.items.values.single.copyWith(from: 'Ana')); await press(find.byTooltip('Quitar una de 50 céntimos')); expect(find.text('Quitar'), findsOneWidget); await tester.tap(find.text('Cancelar')); await tester.pumpAndSettle(); expect(s.owned, hasLength(1));
+    await press(find.text('50 céntimos')); expect(find.byType(DetailPage), findsOneWidget); await tester.pageBack(); await tester.pumpAndSettle();
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, 900)); await tester.pumpAndSettle();
+    await tester.tap(find.text('Añadir las que faltan')); await tester.pumpAndSettle(); expect(find.text('Serie completa'), findsOneWidget); expect(s.owned, hasLength(8));
+    await tester.tap(find.text('Vaciar')); await tester.pumpAndSettle(); await tester.tap(find.text('Vaciar').last); await tester.pumpAndSettle(); expect(s.owned, isEmpty);
   });
 
   testWidgets('what somebody collects is asked once', (tester) async {
@@ -468,8 +479,10 @@ void main() {
     final s = MemoryStore(CountBy.yearAndMint)..chosen = false;
     await tester.pumpWidget(MaterialApp(home: Home(s))); await tester.pumpAndSettle();
     expect(find.text('¿Qué coleccionas?'), findsOneWidget); await tester.tap(find.text('Solo series')); await tester.pumpAndSettle();
-    expect(find.text('¿Qué coleccionas?'), findsNothing); expect(s.visible, Scope.ordinary); expect(s.slots.any((x) => x.coin.commemorative), isFalse); expect(find.text('Valor'), findsOneWidget);
-    await tester.ensureVisible(find.text('Valor')); await tester.pumpAndSettle(); await tester.tap(find.text('Valor')); await tester.pumpAndSettle(); await tester.ensureVisible(find.text('1 céntimo').last); await tester.pumpAndSettle(); await tester.tap(find.text('1 céntimo').last); await tester.pumpAndSettle();
+    expect(find.text('¿Qué coleccionas?'), findsNothing); expect(s.visible, Scope.ordinary); expect(s.slots.any((x) => x.coin.commemorative), isFalse);
+    await tester.tap(find.byTooltip('Filtros')); await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('1 c'), 200, scrollable: find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first); await tester.pumpAndSettle(); await tester.tap(find.text('1 c')); await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Ver ')); await tester.pumpAndSettle(); expect(find.text('1 céntimo'), findsWidgets);
     expect(find.text('2 euros, corriente'), findsNothing); expect(find.text('Borrar filtros'), findsOneWidget);
   });
 }

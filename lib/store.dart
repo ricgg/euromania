@@ -49,7 +49,21 @@ class Store extends ChangeNotifier {
 
   /// The collector's own Numista key. It never leaves the phone except to ask Numista.
   String numistaKey = '';
-  static const _secrets = FlutterSecureStorage();
+  // By default a single failed read deletes what it could not read: a passing fault of the phone would lose the key.
+  static const _secrets = FlutterSecureStorage(aOptions: AndroidOptions(resetOnError: false));
+
+  /// Null when it is not there. Tried again before giving up; [failed] is told when it may be there but cannot be read.
+  Future<String?> _secret(String key, {void Function()? failed}) async {
+    for (final wait in const [0, 150, 600]) {
+      await Future<void>.delayed(Duration(milliseconds: wait));
+      try { return await _secrets.read(key: key); } on PlatformException { /* Again. */ }
+    }
+    failed?.call();
+    return null;
+  }
+
+  /// The key is kept, but this time the phone would not give it.
+  bool keyUnreadable = false;
   late final numista = Numista(http.Client(), onRequest: _countRequest,
     readIssuer: (cc) => _prefs.getString('issuer$cc'), writeIssuer: (cc, code) => unawaited(_prefs.setString('issuer$cc', code)));
 
@@ -103,12 +117,12 @@ class Store extends ChangeNotifier {
     for (final r in await _db.query('price_log', orderBy: 'at')) {
       (priceLog[r['piece'] as String] ??= []).add((DateTime.fromMillisecondsSinceEpoch(r['at'] as int), {for (final e in (jsonDecode(r['prices'] as String) as Map).entries) e.key as String: (e.value as num).toDouble()}));
     }
-    try { numistaKey = await _secrets.read(key: 'numista') ?? ''; } on PlatformException { numistaKey = ''; }
+    numistaKey = await _secret('numista', failed: () => keyUnreadable = true) ?? '';
     await _loadFriends();
     _fill();
     _count();
-    _live = Live(http.Client(), readToken: () => _secrets.read(key: 'live'), writeToken: (v) => _secrets.write(key: 'live', value: v));
-    try { myId = ShareId.parse(await _secrets.read(key: 'shareId') ?? ''); } on PlatformException { myId = null; }
+    _live = Live(http.Client(), readToken: () => _secret('live'), writeToken: (v) => _secrets.write(key: 'live', value: v));
+    myId = ShareId.parse(await _secret('shareId') ?? '');
     if (updatePending && numistaKey.isNotEmpty) unawaited(updateCollection());
     unawaited(refresh().catchError((_) => <String>[], test: (e) => e is LiveException));
   }
@@ -225,7 +239,12 @@ class Store extends ChangeNotifier {
 
   Future<void> setNumistaKey(String v) async {
     numistaKey = v.trim();
-    await (numistaKey.isEmpty ? _secrets.delete(key: 'numista') : _secrets.write(key: 'numista', value: numistaKey));
+    keyUnreadable = false;
+    if (numistaKey.isEmpty) { await _secrets.delete(key: 'numista'); } else {
+      try { await _secrets.write(key: 'numista', value: numistaKey); }
+      // What is there and cannot be read may be in the way.
+      on PlatformException { await _secrets.delete(key: 'numista'); await _secrets.write(key: 'numista', value: numistaKey); }
+    }
     notifyListeners();
   }
 

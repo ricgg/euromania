@@ -25,6 +25,13 @@ jobs = {k: COMM + v for k, v in json.load(open(os.path.join(HERE, "pictures.json
 jobs |= {f"r-{k.lower()}": f"{REG}{v}.jpg" for k, v in ORDINARY.items()}
 # From 1 cent to 1 euro, as listed on the page of each country.
 jobs |= {f"r-{k}": REG + (v if v.endswith(".gif") else v + ".jpg") for k, v in json.load(open(os.path.join(HERE, "ordinary.json"))).items()}
+# What the ECB does not have. From 2007 the Finnish coins carry "FI"; the ECB still shows the first ones.
+# The lion is the same on six coins and the king of the Belgians on all eight, so one picture does for several, in the tone of each metal, as the Bundesbank does.
+EC, WIKI = "https://economy-finance.ec.europa.eu/sites/default/files/", "https://upload.wikimedia.org/wikipedia/de/"
+LION, KING_2008, KING_2009 = WIKI + "9/95/50_Cent_Finnland_2011.jpg", REG + "be/Belgium_50cent_2008.jpg", REG + "be/Belgium_5cent_2011.jpg"
+jobs |= {"c-2024-va-the-150th-anniversary-of-the-birth-of-guglielmo": EC + "2024-07/The-150Th-anniversary-of-the-birth-of-Guglielmo-Marconi.jpg", "c-2025-va-jubilee-2025": EC + "2026-06/VA_2025_Jubilee.jpg",
+         "r-fi-2007": WIKI + "1/16/2_Euro_Finnland_2007.jpg", "r-fi-2007-100c": WIKI + "0/0b/1_Euro_Finnland_2008.jpg", **{f"r-fi-2007-{f}c": LION for f in (50, 20, 10, 5, 2, 1)},
+         "r-be-2008-100c": REG + "be/Belgium_2euro_2008.jpg", **{f"r-be-2008-{f}c": KING_2008 for f in (20, 5, 2, 1)}, "r-be-2009": WIKI + "f/f9/1_Euro_Belgien_2009.jpg", **{f"r-be-2009-{f}c": KING_2009 for f in (50, 10)}}
 SILVER, GOLD, NORDIC, COPPER = (176, 178, 180), (203, 186, 132), (206, 184, 120), (186, 124, 92)
 
 def finish(img, face=200):
