@@ -83,7 +83,7 @@ class _Sized extends StatelessWidget {
 
 Future<void> _fill(BuildContext context, Store store, YearSet s) async {
   final messenger = ScaffoldMessenger.of(context), added = await store.addAll([for (final p in s.pieces) if ((store.owned[p.key] ?? 0) == 0) p.key]);
-  messenger..clearSnackBars()..showSnackBar(SnackBar(content: Text(added.length == 1 ? t('1 moneda añadida', '1 coin added') : t('${added.length} monedas añadidas', '${added.length} coins added')), duration: const Duration(seconds: 4),
+  messenger..clearSnackBars()..showSnackBar(SnackBar(content: Text(added.length == 1 ? t('1 moneda añadida', '1 coin added') : t('${added.length} monedas añadidas', '${added.length} coins added')), duration: const Duration(seconds: 4), persist: false,
     action: SnackBarAction(label: t('Deshacer', 'Undo'), onPressed: () async { for (final i in added) { await store.deleteItem(i.id); } })));
 }
 
@@ -135,7 +135,8 @@ class YearSetPage extends StatelessWidget {
         ])),
         IconButton.filledTonal(tooltip: t('Quitar una de $face', 'Remove one of $face'), onPressed: n == 0 ? null : () => removeOne(context, store, p.key), icon: const Icon(Icons.remove_rounded)),
         Container(constraints: const BoxConstraints(minWidth: 32), alignment: Alignment.center, child: Text('$n', style: text.titleMedium)),
-        IconButton.filled(tooltip: t('Añadir una de $face', 'Add one of $face'), onPressed: () => store.addItem(p.key), icon: const Icon(Icons.add_rounded)),
+        // The theme's ink would be black on blue.
+        IconButton.filled(style: IconButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onPrimary), tooltip: t('Añadir una de $face', 'Add one of $face'), onPressed: () => store.addItem(p.key), icon: const Icon(Icons.add_rounded)),
       ])));
   }
 }

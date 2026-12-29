@@ -491,7 +491,7 @@ class DetailPage extends StatelessWidget {
         else ...[
           IconButton.filledTonal(tooltip: t('Quitar una', 'Remove one'), onPressed: mine.isEmpty ? null : () => removeOne(context, store, p.key), icon: const Icon(Icons.remove)),
           Container(constraints: const BoxConstraints(minWidth: 40), alignment: Alignment.center, child: Text('${mine.length}', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
-          IconButton.filled(tooltip: t('Añadir una', 'Add one'), onPressed: () => store.addItem(p.key), icon: const Icon(Icons.add)),
+          IconButton.filled(style: IconButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onPrimary), tooltip: t('Añadir una', 'Add one'), onPressed: () => store.addItem(p.key), icon: const Icon(Icons.add)),
         ],
       ]),
       if (friend == null && store.profiles) for (final i in mine) Padding(padding: const EdgeInsets.only(top: 8), child: Material(

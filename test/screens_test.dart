@@ -452,6 +452,14 @@ void main() {
     expect(find.text('Settings'), findsNWidgets(2));
   });
 
+  testWidgets('the notice of the added coins goes away by itself', (tester) async {
+    final s = await pump(tester); await s.setVisible(Scope.ordinary); await tester.pumpAndSettle();
+    await tester.tap(find.text('Mi colección').last); await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('España'), 200, scrollable: find.byType(Scrollable).last); await tester.pumpAndSettle(); await tester.tap(find.text('España')); await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Añadir las que faltan').first); await tester.pumpAndSettle(); expect(find.text('Deshacer'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5)); await tester.pumpAndSettle(); expect(find.text('Deshacer'), findsNothing); expect(s.owned, hasLength(8));
+  });
+
   testWidgets('a series opens with its coins, to put in and take out one by one or all at once', (tester) async {
     final s = await pump(tester, scale: 1.3); await s.setVisible(Scope.ordinary); await tester.pumpAndSettle();
     await tester.tap(find.text('Mi colección').last); await tester.pumpAndSettle();
@@ -466,6 +474,8 @@ void main() {
     Future<void> press(Finder f) async { await tester.scrollUntilVisible(f, 100, scrollable: find.byType(Scrollable).last); await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }
     await press(find.byTooltip('Añadir una de 50 céntimos')); await press(find.byTooltip('Añadir una de 50 céntimos')); expect(s.owned, {'r-es-2025-50c': 2});
     await press(find.byTooltip('Quitar una de 50 céntimos')); expect(s.owned, {'r-es-2025-50c': 1});
+    final plus = find.descendant(of: find.byTooltip('Añadir una de 50 céntimos'), matching: find.byIcon(Icons.add_rounded));
+    expect(IconTheme.of(tester.element(plus)).color, Theme.of(tester.element(plus)).colorScheme.onPrimary);
     // One with details asks first.
     await s.save(s.items.values.single.copyWith(from: 'Ana')); await press(find.byTooltip('Quitar una de 50 céntimos')); expect(find.text('Quitar'), findsOneWidget); await tester.tap(find.text('Cancelar')); await tester.pumpAndSettle(); expect(s.owned, hasLength(1));
     await press(find.text('50 céntimos')); expect(find.byType(DetailPage), findsOneWidget); await tester.pageBack(); await tester.pumpAndSettle();
