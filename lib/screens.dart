@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'coin_art.dart';
 import 'domain.dart';
@@ -14,11 +15,35 @@ class Filters {
   String query = '';
   Scope scope = Scope.all;
   Show show = Show.all;
+  Rarity? rarity;
+  Order order = Order.year;
   String? country;
 }
 
 String scopeName(Scope s) => switch (s) { Scope.all => t('Todas', 'All'), Scope.commemorative => t('Conmemorativas', 'Commemorative'), Scope.ordinary => t('Corrientes', 'Ordinary') };
 String showName(Show s, {bool friend = false}) => switch (s) { Show.all => t('Todas', 'All'), Show.owned => friend ? t('Tiene', 'Owned') : t('Tengo', 'Owned'), Show.missing => friend ? t('Le faltan', 'Missing') : t('Me faltan', 'Missing'), Show.repeated => t('Repetidas', 'Repeated') };
+
+Color rarityColor(Rarity r) => switch (r) {
+  Rarity.veryRare => const Color(0xFF7B3FA0), Rarity.rare => const Color(0xFFC0392B), Rarity.scarce => const Color(0xFFD9822B),
+  Rarity.uncommon => const Color(0xFF2E7DB5), Rarity.common => const Color(0xFF7A8594),
+};
+
+Widget _dot(Rarity r) => Container(width: 14, height: 14, decoration: BoxDecoration(color: rarityColor(r), shape: BoxShape.circle));
+
+/// What each class means, with [current] marked.
+Future<void> showRarityInfo(BuildContext context, [Rarity? current]) => showModalBottomSheet<void>(
+  context: context, showDragHandle: true, isScrollControlled: true,
+  builder: (c) => SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    _title(c, t('Rareza por tirada', 'Rarity by mintage')), const SizedBox(height: 4),
+    Text(t('Según cuántas monedas se fabricaron:', 'By how many coins were made:')), const SizedBox(height: 8),
+    for (final r in Rarity.values) Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: r == current ? Theme.of(c).colorScheme.secondaryContainer : null, borderRadius: BorderRadius.circular(12)),
+      child: Row(spacing: 12, children: [_dot(r), Expanded(child: Text(rarityName(r), style: const TextStyle(fontWeight: FontWeight.bold))), Expanded(flex: 2, child: Text(rarityRange(r), textAlign: TextAlign.end))])),
+    const SizedBox(height: 8),
+    Text(t('Es una clasificación de Euromania, no oficial. Una tirada baja no siempre significa un precio alto: también cuentan el estado y cuánta gente la busca. En las conmemorativas alemanas se usa el total de las cinco cecas.',
+      "This is Euromania's own scale, not an official one. A low mintage does not always mean a high price: condition and demand count too. German commemoratives use the total of the five mints."), style: Theme.of(c).textTheme.bodySmall),
+  ]))));
 
 class Home extends StatefulWidget {
   const Home(this.store, {super.key});
@@ -33,7 +58,7 @@ class _HomeState extends State<Home> {
   int visit = 0;
 
   void go(String? country, Show show, Scope scope) => setState(() {
-    filters..query = ''..country = country..show = show..scope = scope;
+    filters..query = ''..country = country..show = show..scope = scope..rarity = null..order = Order.year;
     visit++; tab = 0;
   });
 
@@ -89,7 +114,7 @@ class _ExplorerState extends State<Explorer> {
   Widget build(BuildContext context) {
     final s = widget.store, owned = widget.friend?.pieces ?? s.owned, friend = widget.friend != null;
     final countries = {for (final x in s.slots) x.coin.cc}.toList()..sort((a, b) => fold(countryName(a)).compareTo(fold(countryName(b))));
-    final list = s.slots.where((x) => (f.country == null || x.coin.cc == f.country) && x.inScope(f.scope) && x.shown(f.show, owned) && x.matches(f.query)).toList();
+    final list = s.slots.where((x) => (f.country == null || x.coin.cc == f.country) && x.inScope(f.scope) && x.shown(f.show, owned) && (f.rarity == null || rarity(x.mintage) == f.rarity) && x.matches(f.query)).toList();
     final byYear = <int, List<Slot>>{};
     for (final x in list) { (byYear[x.years.last] ??= []).add(x); }
     final order = {for (final (i, c) in countries.indexed) c: i};
@@ -102,6 +127,10 @@ class _ExplorerState extends State<Explorer> {
       });
     }
     final years = byYear.keys.toList()..sort((a, b) => b - a);
+    // By rarity the years go: one list, the fewest made first and the newest among equals.
+    final inYears = [for (final y in years) ...byYear[y]!], place = {for (final (i, x) in inYears.indexed) x: i};
+    final sections = f.order == Order.year ? [for (final y in years) ('$y', byYear[y]!)]
+      : [(t('Más raras primero', 'Rarest first'), inYears..sort((a, b) { final d = byMintage(a, b); return d != 0 ? d : place[a]! - place[b]!; }))];
     final text = MediaQuery.textScalerOf(context);
     return Column(children: [
       Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 4), child: SearchBar(
@@ -114,6 +143,9 @@ class _ExplorerState extends State<Explorer> {
           [(null, t('Todos los países', 'All countries')), for (final c in countries) (c, '${flag(c)}  ${countryName(c)}')], (v) => f.country = v),
         choice<Show>(f.show == Show.all ? (friend ? t('Tiene / Faltan', 'Owned / Missing') : t('Tengo / Faltan', 'Owned / Missing')) : showName(f.show, friend: friend), f.show != Show.all, [for (final v in Show.values) (v, showName(v, friend: friend))], (v) => f.show = v),
         choice<Scope>(f.scope == Scope.all ? t('Tipo', 'Type') : scopeName(f.scope), f.scope != Scope.all, [for (final v in Scope.values) (v, scopeName(v))], (v) => f.scope = v),
+        choice<Rarity?>(f.rarity == null ? t('Rareza', 'Rarity') : rarityName(f.rarity!), f.rarity != null, [(null, t('Todas', 'All')), for (final r in Rarity.values) (r, '${rarityName(r)}  ·  ${rarityRange(r)}')], (v) => f.rarity = v),
+        choice<Order>(f.order == Order.year ? t('Orden: año', 'Order: year') : t('Orden: rareza', 'Order: rarity'), f.order != Order.year, [(Order.year, t('Más recientes primero', 'Newest first')), (Order.rarity, t('Más raras primero', 'Rarest first'))], (v) => f.order = v),
+        IconButton(tooltip: t('Qué significa la rareza', 'What rarity means'), icon: const Icon(Icons.info_outline), onPressed: () => showRarityInfo(context, f.rarity)),
       ]))),
       Expanded(child: list.isEmpty
         ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(t('Ninguna moneda con estos filtros', 'No coins match these filters'), textAlign: TextAlign.center)))
@@ -122,11 +154,11 @@ class _ExplorerState extends State<Explorer> {
             final columns = ((box.maxWidth - 2 * side + gap) / (112 + gap)).floor().clamp(2, 12);
             final cell = (box.maxWidth - 2 * side - gap * (columns - 1)) / columns;
             return CustomScrollView(controller: scroll, keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, slivers: [
-              for (final y in years) ...[
-                SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 8), child: Text('$y  ·  ${number(byYear[y]!.length)}', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)))),
+              for (final (name, items) in sections) ...[
+                SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 8), child: Text('$name  ·  ${number(items.length)}', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)))),
                 SliverPadding(padding: const EdgeInsets.symmetric(horizontal: side), sliver: SliverGrid.builder(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: columns, mainAxisSpacing: gap, crossAxisSpacing: gap, mainAxisExtent: cell + 8 + text.scale(54)),
-                  itemCount: byYear[y]!.length, itemBuilder: (_, i) => _Card(s, byYear[y]![i], owned, widget.friend))),
+                  itemCount: items.length, itemBuilder: (_, i) => _Card(s, items[i], owned, widget.friend))),
               ],
               const SliverToBoxAdapter(child: SizedBox(height: 16)),
             ]);
@@ -232,6 +264,13 @@ class DetailPage extends StatelessWidget {
   static String _mint(String m) => switch (m) { 'A' => t('A Berlín', 'A Berlin'), 'D' => t('D Múnich', 'D Munich'), 'F' => 'F Stuttgart', 'G' => 'G Karlsruhe', 'J' => t('J Hamburgo', 'J Hamburg'), _ => m };
   static final _grades = {'C': t('Circulada', 'Circulated'), 'UNC': t('Sin circular', 'Uncirculated'), 'BU': 'BU', 'PP': 'Proof'};
 
+  Future<void> _sales(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    var opened = false;
+    try { opened = await launchUrl(salesOf(slot), mode: LaunchMode.externalApplication); } catch (_) { opened = false; }
+    if (!opened) messenger.showSnackBar(SnackBar(content: Text(t('No se ha podido abrir eBay', 'eBay could not be opened'))));
+  }
+
   Future<void> _photo(BuildContext context, String piece) async {
     final messenger = ScaffoldMessenger.of(context);
     final source = await showModalBottomSheet<ImageSource>(context: context, showDragHandle: true, builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -249,10 +288,7 @@ class DetailPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = slot.coin, text = Theme.of(context).textTheme, one = slot.pieces.length == 1 ? slot.pieces.first : null;
-    // For one mint of a German commemorative only the total of the five is known.
-    final own = one != null ? one.mintage : c.mintage;
-    final mintage = own ?? (c.commemorative ? c.mintage : null);
+    final c = slot.coin, text = Theme.of(context).textTheme, mintage = slot.mintage;
     final five = c.mints.isNotEmpty && c.commemorative;
     final mints = {for (final p in slot.pieces) if (p.mint.isNotEmpty) p.mint};
     Widget fact(String a, String b) => Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: Text(a)), Expanded(child: Text(b, textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.bold)))]));
@@ -266,11 +302,17 @@ class DetailPage extends StatelessWidget {
         _Box(color: Theme.of(context).colorScheme.secondaryContainer, child: Column(children: [
           if (c.issued != null) fact(t('Emisión', 'Issued'), c.issued!),
           if (slot.years.length == 1) ...[
-            fact(five ? t('Tirada (5 cecas)', 'Mintage (5 mints)') : t('Tirada', 'Mintage'), mintage != null ? number(mintage) : c.setsOnly ? t('Solo en carteras', 'Sets only') : t('Sin dato', 'Unknown')),
-            if (rarity(mintage) case final r?) fact(t('Rareza por tirada', 'Rarity by mintage'), rarityName(r)),
+            fact(five ? t('Tirada (5 cecas)', 'Mintage (5 mints)') : t('Tirada', 'Mintage'), mintage != null ? number(mintage) + (c.setsOnly ? t(', solo en carteras', ', sets only') : '') : c.setsOnly ? t('Solo en carteras', 'Sets only') : t('Sin dato', 'Unknown')),
+            if (rarity(mintage) case final r?) InkWell(onTap: () => showRarityInfo(context, r), child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(spacing: 6, children: [
+              Flexible(child: Text(t('Rareza por tirada', 'Rarity by mintage'))), Icon(Icons.info_outline, size: 20, semanticLabel: t('Qué significa', 'What it means')),
+              Expanded(child: Text(rarityName(r), textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.bold))), _dot(r),
+            ]))),
           ] else fact(t('Años con este diseño', 'Years of this design'), '${slot.years.length}'),
           if (mints.isNotEmpty) fact(mints.length == 1 ? t('Ceca', 'Mint') : t('Cecas', 'Mints'), mints.map(_mint).join(', ')),
         ])),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(onPressed: () => _sales(context), icon: const Icon(Icons.open_in_new), label: Text(t('Ver por cuánto se vende en eBay', 'See what it sells for on eBay'))),
+        Text(t('Abre las ventas ya cerradas. eBay puede pedirte iniciar sesión.', 'Opens completed sales. eBay may ask you to sign in.'), textAlign: TextAlign.center, style: text.bodySmall),
         const SizedBox(height: 16),
         _title(context, friend == null ? t('En mi colección', 'In my collection') : t('Lo que tiene ${friend!.name}', 'What ${friend!.name} has')),
         for (final p in slot.pieces) Padding(padding: const EdgeInsets.only(top: 8), child: _piece(context, p)),

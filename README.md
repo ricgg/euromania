@@ -7,11 +7,13 @@ App para coleccionistas de monedas de 2 €, para Android y iPhone. En español 
 ## Qué hace
 
 - **Explorar:** 1.009 emisiones de 25 países, por país, año, tema y tipo, con fecha, tirada, cecas alemanas y rareza por tirada.
+- **Rareza:** cinco clases según la tirada, con su explicación, un filtro y las más raras primero.
+- **Precios:** cada moneda abre sus ventas cerradas en eBay. La app no guarda precios: eBay solo da esos datos a socios aprobados.
 - **Mi colección:** cuántas tienes de cada una, su estado y tus propias fotos; cuántas te faltan y cuáles tienes repetidas.
 - **Qué cuenta como una moneda:** cada usuario elige entre contar por diseño, o por diseño, año y ceca. Cambiarlo no pierde nada.
 - **Amigos:** se envía la colección en un archivo; el amigo la ve sin poder tocarla, y la app dice qué repetidas os podéis cambiar.
 
-Los datos se guardan solo en el móvil. Aún no hay cuentas, ni colección compartida en vivo, ni precios.
+Los datos se guardan solo en el móvil. Aún no hay cuentas ni colección compartida en vivo.
 
 ## Partes
 

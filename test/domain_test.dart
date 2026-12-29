@@ -48,6 +48,26 @@ void main() {
 
   test('rarity follows mintage', () { expect(rarity(7000), Rarity.veryRare); expect(rarity(30000000), Rarity.common); expect(rarity(null), isNull); });
 
+  test('the rarity classes leave no gap', () {
+    languageForTests = 'es'; addTearDown(() => languageForTests = null);
+    for (final r in Rarity.values.where((r) => r.max != null)) { expect(rarity(r.max), r); expect(rarity(r.max! + 1), Rarity.values[r.index + 1]); }
+    expect(Rarity.values.map(rarityRange), ['Hasta 25.000', 'De 25.001 a 120.000', 'De 120.001 a 500.000', 'De 500.001 a 2.000.000', 'Más de 2.000.000']);
+  });
+
+  test('by rarity the fewest come first and the unknown last', () {
+    final l = slotsOf(coins, CountBy.yearAndMint)..sort(byMintage), known = [for (final s in l) ?s.mintage];
+    expect(l.first.coin.id, startsWith('c-2024-cy')); expect(coins.firstWhere((c) => c.id == 'r-va-2002').mintage, isNull); expect(l.take(known.length).every((s) => s.mintage != null), isTrue);
+    for (var i = 1; i < known.length; i++) { expect(known[i], greaterThanOrEqualTo(known[i - 1])); }
+    expect(slotsOf(spanish, CountBy.design).first.mintage, isNull);
+    expect(slotsOf([german], CountBy.yearAndMint).first.mintage, german.mintage);
+  });
+
+  test('the sales link names the coin and asks for completed sales', () {
+    languageForTests = 'es'; addTearDown(() => languageForTests = null);
+    final u = salesOf(slotsOf([german], CountBy.yearAndMint).first);
+    expect(u.host, 'www.ebay.es'); expect(u.queryParameters, {'_nkw': '2 euros Alemania ${german.year} A', 'LH_Sold': '1', 'LH_Complete': '1'});
+  });
+
   test('a shared collection survives the trip', () {
     final c = SharedCollection.decode(SharedCollection(owner: 'Ana', ownerId: 'id', sentAt: 5, pieces: {'a': 2}).encode())!;
     expect((c.owner, c.ownerId, c.sentAt), ('Ana', 'id', 5)); expect(c.pieces, {'a': 2});

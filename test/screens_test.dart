@@ -60,6 +60,16 @@ void main() {
     }
   });
 
+  testWidgets('rarity can be filtered, sorted and explained', (tester) async {
+    await pump(tester);
+    Future<void> press(Finder f) async { await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }
+    await press(find.text('Rareza')); await press(find.textContaining('Muy rara  ·'));
+    await press(find.text('Orden: año')); await press(find.text('Más raras primero'));
+    expect(find.textContaining('Más raras primero  ·'), findsOneWidget);
+    await press(find.byTooltip('Qué significa la rareza'));
+    expect(find.text('Hasta 25.000'), findsOneWidget); expect(find.text('Más de 2.000.000'), findsOneWidget);
+  });
+
   testWidgets('the way of counting changes the total and keeps the coins', (tester) async {
     final s = await pump(tester);
     final before = s.slots.length;

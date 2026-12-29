@@ -121,6 +121,8 @@ def cells(row):
         line = line.strip()
         if line[:1] in "!|" and line: out += re.split(r"\|\||!!", line[1:])
     return [c.strip().lstrip("|").strip() for c in out]
+# The table repeats one tiny figure for all eight coins of these sets, with none for the years around: not trusted.
+DOUBTFUL = {("VA", 2002), ("VA", 2008), ("VA", 2009)}
 last = {}
 for name, cc in NAT.items():
     t = json.load(open(f"{SRC}/nat_{name}.json", encoding="utf-8"))["parse"]["wikitext"]["*"]
@@ -141,6 +143,7 @@ for name, cc in NAT.items():
             n = None if val.lower() == "s" or not num else round(float(num) * 1e6) if cc == "DE" else int(num)
             if n is None and val.lower() != "s": warn.append(f"cell {cc} {m[1]}: {raw}"); continue
             if n == 0: continue
+            if (cc, int(m[1])) in DOUBTFUL: n, sets = None, True
             got.setdefault(int(m[1]), {})[m[2] or ""] = (n, sets)
     for y, by in sorted(got.items()):
         starts = [s for s in SERIES.get(cc, [min(got)]) if s <= y]

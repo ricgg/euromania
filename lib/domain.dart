@@ -64,6 +64,8 @@ enum Scope { all, commemorative, ordinary }
 
 enum Show { all, owned, missing, repeated }
 
+enum Order { year, rarity }
+
 /// One gap in the album. By design it accepts any of several pieces; by year and mint, exactly one.
 class Slot {
   Slot(this.key, this.pieces);
@@ -76,6 +78,14 @@ class Slot {
   late final String _text = fold('${countryName(coin.cc)} ${coin.es ?? ''} ${coin.en ?? ''} ${years.join(' ')}');
 
   int count(Map<String, int> owned) => pieces.fold(0, (n, p) => n + (owned[p.key] ?? 0));
+
+  /// Null for a design made in several years: each year has its own.
+  /// For one mint of a German commemorative only the total of the five is known, so it is that.
+  int? get mintage {
+    if (years.length > 1) return null;
+    final own = pieces.length == 1 ? pieces.first.mintage : coin.mintage;
+    return own ?? (coin.commemorative ? coin.mintage : null);
+  }
 
   bool inScope(Scope s) => s == Scope.all || (s == Scope.commemorative) == coin.commemorative;
 
@@ -111,6 +121,13 @@ List<Slot> slotsOf(Iterable<Coin> coins, CountBy by) {
   return [for (final g in groups.entries) Slot(g.key, g.value)];
 }
 
+/// Fewest made first; those without a figure at the end.
+int byMintage(Slot a, Slot b) {
+  final x = a.mintage, y = b.mintage;
+  if (x == null || y == null) return x == y ? 0 : x == null ? 1 : -1;
+  return x.compareTo(y);
+}
+
 class Progress {
   Progress(this.have, this.total);
   Progress.of(Iterable<Slot> slots, Map<String, int> owned) : this(slots.where((s) => s.count(owned) > 0).length, slots.length);
@@ -118,17 +135,29 @@ class Progress {
   double get fraction => total == 0 ? 0 : have / total;
 }
 
-enum Rarity { veryRare, rare, scarce, uncommon, common }
+/// Our own five classes, by how many were made. [max] is the largest mintage of each; the last has no limit.
+enum Rarity {
+  veryRare(25000), rare(120000), scarce(500000), uncommon(2000000), common(null);
+  const Rarity(this.max);
+  final int? max;
+}
 
 /// From the mintage alone: a guide, not a price.
-Rarity? rarity(int? mintage) => switch (mintage) {
-  null => null,
-  <= 25000 => Rarity.veryRare,
-  <= 120000 => Rarity.rare,
-  <= 500000 => Rarity.scarce,
-  <= 2000000 => Rarity.uncommon,
-  _ => Rarity.common,
-};
+Rarity? rarity(int? mintage) => mintage == null ? null : Rarity.values.firstWhere((r) => r.max == null || mintage <= r.max!);
+
+String rarityRange(Rarity r) {
+  if (r.max == null) return t('Más de ${number(Rarity.uncommon.max!)}', 'Over ${number(Rarity.uncommon.max!)}');
+  if (r == Rarity.values.first) return t('Hasta ${number(r.max!)}', 'Up to ${number(r.max!)}');
+  final from = number(Rarity.values[r.index - 1].max! + 1);
+  return t('De $from a ${number(r.max!)}', '$from to ${number(r.max!)}');
+}
+
+/// The completed sales of a coin on eBay. Only the coin is in the address, nothing about the collector.
+Uri salesOf(Slot s) {
+  final p = s.pieces.last, mint = s.pieces.length == 1 ? p.mint : '';
+  final words = [t('2 euros', '2 euro'), countryName(p.coin.cc), '${p.coin.year}', if (mint.isNotEmpty) mint].join(' ');
+  return Uri.https(t('www.ebay.es', 'www.ebay.com'), '/sch/i.html', {'_nkw': words, 'LH_Sold': '1', 'LH_Complete': '1'});
+}
 
 String rarityName(Rarity r) => switch (r) {
   Rarity.veryRare => t('Muy rara', 'Very rare'),
