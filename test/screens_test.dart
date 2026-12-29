@@ -122,7 +122,7 @@ void main() {
     await tester.tap(find.text('Por año')); await tester.pumpAndSettle();
     expect(find.text('Chipre'), findsNothing);
     final of2024 = s.slots.where((x) => x.coin.commemorative && x.years.last == 2024).length;
-    expect(find.text('1/$of2024'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('1/$of2024'), 100, scrollable: find.byType(Scrollable).last);
     await tester.ensureVisible(find.text('1/$of2024')); await tester.pumpAndSettle();
     await tester.tap(find.text('1/$of2024')); await tester.pumpAndSettle();
     expect(find.textContaining('2024  ·  $of2024'), findsOneWidget); expect(find.text('Borrar filtros'), findsOneWidget);
@@ -208,6 +208,29 @@ void main() {
       expect(find.text('Todas (2)'), findsOneWidget);
       s.items.removeWhere((k, _) => k == 'noPrice' || k == 'proof'); await s.save(s.items['full']!); await tester.pumpAndSettle();
       expect(find.textContaining('¡Todo listo!'), findsOneWidget);
+    }
+  });
+
+  testWidgets('my collection goes from the dearest, and from the rarest', (tester) async {
+    for (final scale in [1.6, 1.0]) {
+      final s = await pump(tester, scale: scale);
+      Coin coin(String start) => s.coins.firstWhere((c) => c.id.startsWith(start));
+      final rare = coin('c-2024-cy'), german = coin('c-2023-de'), spain = coin('c-2010-es'), now = DateTime.now();
+      s.items = {
+        'cheap': Item('cheap', spain.id, 1, grade: 'UNC'), 'dear': Item('dear', rare.id, 2, grade: 'UNC'),
+        'none': Item('none', Piece(german, 'J').key, 3), 'worn': Item('worn', rare.id, 4, grade: 'C'),
+      };
+      s.prices = {spain.id: Price(1, 'x', {'unc': 3}, now), rare.id: Price(2, 'y', {'unc': 800, 'xf': 700}, now), Piece(german, 'J').key: Price(3, 'z', {'unc': 5}, now)};
+      await s.save(s.items['cheap']!);
+      await tester.tap(find.text('Mi colección')); await tester.pumpAndSettle();
+      Future<List<double>> tops(List<String> texts) async => [for (final x in texts) tester.getTopLeft(find.text(x)).dy];
+      tester.view.physicalSize = const Size(360, 3000); await tester.pumpAndSettle();
+      await tester.tap(find.text('Por valor')); await tester.pumpAndSettle();
+      final value = await tops(['800,00\u00a0€', '700,00\u00a0€', '3,00\u00a0€', '—']); expect(value, [...value]..sort());
+      expect(find.text('Sin estado'), findsOneWidget);
+      await tester.tap(find.text('Por rareza')); await tester.pumpAndSettle();
+      final by = await tops(['Muy rara  ·  2', 'Común  ·  2']); expect(by, [...by]..sort());
+      expect(find.text('7.000 fabricadas'), findsNWidgets(2));
     }
   });
 

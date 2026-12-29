@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'coin_art.dart';
 import 'domain.dart';
+import 'gaps_page.dart';
 import 'item_page.dart';
 import 'items.dart';
 import 'live.dart';
@@ -235,6 +236,9 @@ class _Box extends StatelessWidget {
 Widget _title(BuildContext c, String s) => Text(s, style: Theme.of(c).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold));
 Widget _bar(double v, {double height = 4}) => LinearProgressIndicator(value: v, minHeight: height, borderRadius: BorderRadius.circular(height));
 
+/// How my collection is laid out: progress by country or by year, or my own coins by what they sell for or how few there are.
+enum _View { country, year, value, rarity }
+
 class CollectionView extends StatefulWidget {
   const CollectionView(this.store, this.go, {super.key});
   final Store store;
@@ -245,7 +249,7 @@ class CollectionView extends StatefulWidget {
 
 class _CollectionViewState extends State<CollectionView> {
   Scope scope = Scope.commemorative;
-  bool byYear = false;
+  _View view = _View.country;
   @override
   Widget build(BuildContext context) {
     final owned = widget.store.owned, colors = Theme.of(context).colorScheme;
@@ -285,13 +289,69 @@ class _CollectionViewState extends State<CollectionView> {
         const Icon(Icons.chevron_right),
       ])),
       const SizedBox(height: 12),
-      SegmentedButton<bool>(showSelectedIcon: false, selected: {byYear}, onSelectionChanged: (v) => setState(() => byYear = v.first), segments: [
-        ButtonSegment(value: false, icon: const Icon(Icons.flag_outlined), label: Text(t('Por país', 'By country'))),
-        ButtonSegment(value: true, icon: const Icon(Icons.calendar_today), label: Text(t('Por año', 'By year'))),
-      ]),
-      if (byYear) for (final (y, p) in years) line(Text('$y', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)), null, p, () => widget.go(Show.all, scope, year: y))
-      else for (final (cc, p) in countries) line(Text(flag(cc), style: const TextStyle(fontSize: 24)), countryName(cc), p, () => widget.go(Show.all, scope, country: cc)),
+      Wrap(spacing: 8, children: [for (final (v, name) in [
+        (_View.country, t('Por país', 'By country')), (_View.year, t('Por año', 'By year')), (_View.value, t('Por valor', 'By value')), (_View.rarity, t('Por rareza', 'By rarity')),
+      ]) ChoiceChip(label: Text(name), selected: view == v, showCheckmark: false, onSelected: (_) => setState(() => view = v))]),
+      ...switch (view) {
+        _View.country => [for (final (cc, p) in countries) line(Text(flag(cc), style: const TextStyle(fontSize: 24)), countryName(cc), p, () => widget.go(Show.all, scope, country: cc))],
+        _View.year => [for (final (y, p) in years) line(Text('$y', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)), null, p, () => widget.go(Show.all, scope, year: y))],
+        _View.value => _byValue(),
+        _View.rarity => _byRarity(),
+      },
     ]);
+  }
+
+  /// Each coin I hold in this scope, two alike being two.
+  List<(Item, Piece)> get _mine => [for (final i in widget.store.items.values) if (widget.store.pieceOf(i.piece) case final p? when Slot(p.key, [p]).inScope(scope)) (i, p)];
+
+  Widget _none() => Padding(padding: const EdgeInsets.all(24), child: Text(t('Aún no tienes monedas aquí.', 'You have no coins here yet.'), textAlign: TextAlign.center));
+
+  Widget _coin(Item i, Piece p, String value, String note) => Padding(padding: const EdgeInsets.only(top: 8), child: _Box(
+    onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ItemPage(widget.store, i.id))),
+    child: Row(spacing: 12, children: [
+      SizedBox(width: 44, child: i.photos.isEmpty ? CoinArt(p.coin) : CoinPhoto(widget.store.photo(i.photos.first))),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('${flag(p.coin.cc)} ${countryName(p.coin.cc)} ${p.coin.year}${p.mint.isEmpty ? '' : ' ${p.mint}'}', style: const TextStyle(fontWeight: FontWeight.w600)),
+        Text(p.coin.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        Text(note, style: Theme.of(context).textTheme.bodySmall),
+      ])),
+      Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
+    ])));
+
+  /// The dearest first. Those whose value is not known go last: they are not cheap, only unpriced.
+  List<Widget> _byValue() {
+    final s = widget.store, known = <(Item, Piece, double)>[], unknown = <(Item, Piece)>[];
+    for (final (i, p) in _mine) {
+      final v = s.prices[i.piece]?.worth(i.grade);
+      if (v == null) { unknown.add((i, p)); } else { known.add((i, p, potentialOf(s.prices[i.piece]!.byGrade, i.grade))); }
+    }
+    known.sort((a, b) => b.$3.compareTo(a.$3));
+    if (known.isEmpty && unknown.isEmpty) return [_none()];
+    return [
+      for (final (i, p, v) in known) _coin(i, p, euros(v), grades[i.grade] ?? ''),
+      if (unknown.isNotEmpty) ...[
+        Padding(padding: const EdgeInsets.only(top: 16), child: Row(children: [
+          Expanded(child: Text(t('Sin valor todavía  ·  ${unknown.length}', 'Not valued yet  ·  ${unknown.length}'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
+          TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GapsPage(s))), child: Text(t('Completar', 'Complete'))),
+        ])),
+        for (final (i, p) in unknown) _coin(i, p, '—', gapsOf(i, s.prices[i.piece]).map(gapName).join(' · ')),
+      ],
+    ];
+  }
+
+  /// The fewest made first, under the name of their class.
+  List<Widget> _byRarity() {
+    final l = [for (final (i, p) in _mine) (i, p, Slot(p.key, [p]).mintage)]
+      ..sort((a, b) => a.$3 == null || b.$3 == null ? (a.$3 == null ? 1 : 0) - (b.$3 == null ? 1 : 0) : a.$3!.compareTo(b.$3!));
+    if (l.isEmpty) return [_none()];
+    return [for (final r in [...Rarity.values, null]) if (l.where((x) => rarity(x.$3) == r).toList() case final group when group.isNotEmpty) ...[
+      Padding(padding: const EdgeInsets.only(top: 16), child: Row(spacing: 8, children: [
+        if (r != null) _dot(r),
+        Expanded(child: Text('${r == null ? t('Sin tirada conocida', 'Mintage unknown') : rarityName(r)}  ·  ${group.length}', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
+        if (r != null) IconButton(tooltip: t('Qué significa la rareza', 'What rarity means'), icon: const Icon(Icons.info_outline), onPressed: () => showRarityInfo(context, r)),
+      ])),
+      for (final (i, p, m) in group) _coin(i, p, '', m == null ? (p.coin.setsOnly ? t('Solo en carteras', 'Sets only') : t('Sin dato', 'Unknown')) : t('${number(m)} fabricadas', '${number(m)} made')),
+    ]];
   }
 }
 

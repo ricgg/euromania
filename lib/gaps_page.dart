@@ -8,6 +8,9 @@ import 'screens.dart';
 import 'stats.dart';
 import 'store.dart';
 
+String gapName(Gap g) => switch (g) {
+  Gap.price => t('Sin precio', 'No price'), Gap.grade => t('Sin estado', 'No condition'), Gap.unpriced => t('Numista no da precio para su estado', 'Numista has no price for its condition') };
+
 /// My coins that count only as their 2 euros, what each one lacks, and the way to it.
 class GapsPage extends StatefulWidget {
   const GapsPage(this.store, {super.key});
@@ -18,9 +21,6 @@ class GapsPage extends StatefulWidget {
 
 class _GapsPageState extends State<GapsPage> {
   Gap? only;
-
-  static String _name(Gap g) => switch (g) {
-    Gap.price => t('Sin precio', 'No price'), Gap.grade => t('Sin estado', 'No condition'), Gap.unpriced => t('Numista no da precio para su estado', 'Numista has no price for its condition') };
 
   void _open(Widget page) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => page));
 
@@ -37,7 +37,7 @@ class _GapsPageState extends State<GapsPage> {
       return ListView.builder(padding: const EdgeInsets.all(16), itemCount: list.length + 1, itemBuilder: (context, n) {
         if (n == 0) {
           return Wrap(spacing: 8, children: [
-            for (final (g, name) in [(null, t('Todas (${all.length})', 'All (${all.length})')), for (final g in present) if (g != Gap.unpriced) (g, '${_name(g)} (${count(g)})')])
+            for (final (g, name) in [(null, t('Todas (${all.length})', 'All (${all.length})')), for (final g in present) if (g != Gap.unpriced) (g, '${gapName(g)} (${count(g)})')])
               ChoiceChip(label: Text(name), selected: now == g, showCheckmark: false, onSelected: (_) => setState(() => only = g)),
           ]);
         }
@@ -55,7 +55,7 @@ class _GapsPageState extends State<GapsPage> {
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('${flag(c.cc)} ${countryName(c.cc)} ${c.year}${piece.mint.isEmpty ? '' : ' ${piece.mint}'}', style: const TextStyle(fontWeight: FontWeight.bold)),
         Text(c.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-        Text(gaps.map(_name).join(' · '), style: Theme.of(context).textTheme.bodySmall),
+        Text(gaps.map(gapName).join(' · '), style: Theme.of(context).textTheme.bodySmall),
         Wrap(spacing: 8, children: [
           if (gaps.contains(Gap.grade)) FilledButton.tonal(onPressed: () => _open(ItemPage(s, i.id)), child: Text(t('Poner estado', 'Set condition'))),
           if (gaps.contains(Gap.price) && slot != null) FilledButton.tonal(onPressed: () => _open(DetailPage(s, slot, null)), child: Text(t('Pedir precio', 'Get price'))),
