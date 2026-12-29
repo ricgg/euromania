@@ -9,7 +9,7 @@ import 'package:http/testing.dart';
 const _coin = Coin(id: 'c', cc: 'DE', year: 2024, kind: 'comm', en: '175th anniversary of the Paulskirche Constitution', mints: ['A', 'D']);
 
 /// Answers shaped like the ones in Numista's documentation.
-Numista fake(List<Uri> asked, {int status = 200}) => Numista(MockClient((r) async {
+Numista fake(List<Uri> asked, {int status = 200, void Function()? onRequest}) => Numista(onRequest: onRequest, MockClient((r) async {
   asked.add(r.url);
   expect(r.headers['Numista-API-Key'], 'k'); expect(r.url.toString(), isNot(contains('k=')));
   final p = r.url.path;
@@ -29,6 +29,24 @@ void main() {
     final p = await n.price('k', const Piece(_coin, 'D'), l.first);
     expect(asked.last.path, '/v3/types/2/issues/12/prices');
     expect((p.worth('C'), p.worth('BU'), p.worth('PP'), p.worth('')), (2.0, 3.5, null, null));
+  });
+
+  test('counts what Numista answers, not what it refuses', () async {
+    var n = 0;
+    final ok = fake([], onRequest: () => n++), l = await ok.candidates('k', _coin);
+    expect(n, 2, reason: 'countries and search');
+    await ok.price('k', const Piece(_coin, 'D'), l.first); expect(n, 4);
+    final a = await ok.price('k', const Piece(_coin, 'A'), l.first); expect(n, 5, reason: 'the years of a coin are asked once');
+    await ok.priceOf('k', l.first, a.issueId!); expect(n, 6); expect(a.issueId, 10);
+    await ok.candidates('k', _coin); expect(n, 6, reason: 'and so are those of a year');
+    await expectLater(fake([], status: 429, onRequest: () => n++).candidates('k', _coin), throwsA(isA<PriceException>())); expect(n, 6);
+  });
+
+  test('the list of countries is asked for once ever', () async {
+    final asked = <Uri>[], kept = {'DE': 'allemagne'};
+    final n = Numista(MockClient((r) async { asked.add(r.url); return http.Response('{"types":[{"id":2,"title":"2 Euro (Paulskirche)"}]}', 200); }), readIssuer: (cc) => kept[cc]);
+    await n.candidates('k', _coin);
+    expect(asked.single.queryParameters['issuer'], 'allemagne');
   });
 
   test('two alike are left to the collector, but the plain coin goes before its variant', () {

@@ -8,7 +8,7 @@ App para coleccionistas de monedas de 2 €, para Android y iPhone. En español 
 
 - **Explorar:** 1.009 emisiones de 25 países, por país, año, tema y tipo, con fecha, tirada, cecas alemanas y rareza por tirada.
 - **Rareza:** cinco clases según la tirada, con su explicación, un filtro y las más raras primero.
-- **Precios:** valor estimado por estado, de Numista, con la clave gratuita de cada uno (2.000 consultas al mes), y un enlace a las ventas cerradas en eBay.
+- **Precios:** valor estimado por estado, de Numista, con la clave gratuita de cada uno (2.000 consultas al mes, con su contador). Se puede pedir solo al abrir una moneda y poner al día la colección entera, repartida por días, y un enlace a las ventas cerradas en eBay.
 - **Mi colección:** por país o por año, cuántas te faltan y cuáles tienes repetidas. Cada moneda tiene su ficha: estado, ceca, fotos, cómo la conseguiste, de quién, cuándo, dónde y notas.
 - **Qué cuenta como una moneda:** cada usuario elige entre contar por diseño, o por diseño, año y ceca. Cambiarlo no pierde nada.
 - **Amigos:** cada uno crea su ID y lo pasa a quien quiera; con él se ve su colección siempre al día, sin poder tocarla, y la app dice qué repetidas os podéis cambiar. También se puede pasar en un archivo.

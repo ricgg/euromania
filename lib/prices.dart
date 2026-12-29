@@ -7,11 +7,16 @@ import 'domain.dart';
 
 /// What Numista estimates a piece is worth, by grade ("vf", "xf", "unc"…), in euros.
 class Price {
-  Price(this.typeId, this.title, this.byGrade, this.at);
+  Price(this.typeId, this.title, this.byGrade, this.at, {this.issueId});
   final int typeId;
+
+  /// Numista's number for that year and mint. Knowing it, a new price takes one request.
+  final int? issueId;
   final String title;
   final Map<String, double> byGrade;
   final DateTime at;
+
+  bool get old => DateTime.now().difference(at).inDays >= 15;
 
   static const grades = ['g', 'vg', 'f', 'vf', 'xf', 'au', 'unc'];
 
@@ -50,9 +55,20 @@ class PriceException implements Exception {
 /// Numista's API (https://en.numista.com/api/doc/). For a private build with the collector's own key:
 /// a published app must keep the key on a server and may not store the prices.
 class Numista {
-  Numista(this._client);
+  Numista(this._client, {this.onRequest, this.readIssuer, this.writeIssuer});
   final http.Client _client;
+
+  /// Called for each request Numista answers, which is what its monthly allowance counts.
+  final void Function()? onRequest;
+  static const allowance = 2000;
+
+  /// Where Numista's code for each country is kept, so that the list is asked for only once ever.
+  final String? Function(String cc)? readIssuer;
+  final void Function(String cc, String code)? writeIssuer;
   Map<String, String>? _issuers;
+  // Answers useful to the next coin: a year's coins and a coin's years. Only while the app runs.
+  final _searches = <String, List<Candidate>>{};
+  final _issues = <int, List<Map>>{};
 
   Future<dynamic> _get(String key, String path, [Map<String, String> query = const {}]) async {
     if (key.isEmpty) throw PriceException(Trouble.noKey);
@@ -60,6 +76,7 @@ class Numista {
     try {
       r = await _client.get(Uri.https('api.numista.com', '/v3$path', {'lang': 'en', ...query}), headers: {'Numista-API-Key': key}).timeout(const Duration(seconds: 20));
     } catch (_) { throw PriceException(Trouble.offline); }
+    if (r.statusCode == 200 || r.statusCode == 404) onRequest?.call();
     switch (r.statusCode) {
       case 200: break;
       case 401 || 403: throw PriceException(Trouble.badKey);
@@ -75,34 +92,48 @@ class Numista {
   }
 
   Future<String> _issuer(String key, String cc) => _read(() async {
+    if (readIssuer?.call(cc) case final code?) return code;
     final all = _issuers ??= {for (final i in (await _get(key, '/issuers'))['issuers']) i['code'] as String: fold(i['name'] as String)};
     final name = fold(countryNameEn(cc));
     // "Germany, Federal Republic of" is Germany; "German States" is not.
     final code = all.entries.where((e) => e.value == name).firstOrNull ?? all.entries.where((e) => e.value.startsWith('$name,') || e.value.startsWith('$name (')).firstOrNull;
     if (code == null) throw PriceException(Trouble.notFound);
+    writeIssuer?.call(cc, code.key);
     return code.key;
   });
 
   /// The 2 euro coins of that country and year, the likeliest first.
   Future<List<Candidate>> candidates(String key, Coin c) => _read(() async {
+    final kept = _searches['${c.cc} ${c.year} ${c.commemorative}'];
+    if (kept != null) return _ranked(c, kept);
     final found = await _get(key, '/types', {'issuer': await _issuer(key, c.cc), 'q': '2 euro', 'year': '${c.year}', 'count': '100'});
     final list = [for (final x in found['types']) if (RegExp(r'^2 euros?\b(?! cent)', caseSensitive: false).hasMatch(x['title']) && !_notReal.hasMatch(x['title'])) Candidate(x['id'], x['title'], severalYears: (x['max_year'] ?? 0) != (x['min_year'] ?? 0))];
     // The other kind goes, unless that leaves nothing.
     final kind = [for (final x in list) if (c.commemorative ? !x.severalYears && x.title.contains('(') : x.severalYears) x];
     if (kind.isNotEmpty) list.replaceRange(0, list.length, kind);
     if (list.isEmpty) throw PriceException(Trouble.notFound);
-    final score = {for (final x in list) x: likeness(c, x.title)};
-    return list..sort((a, b) => score[b]!.compareTo(score[a]!));
+    return _ranked(c, _searches['${c.cc} ${c.year} ${c.commemorative}'] = list);
   });
 
+  List<Candidate> _ranked(Coin c, List<Candidate> list) {
+    final score = {for (final x in list) x: likeness(c, x.title)};
+    return [...list]..sort((a, b) => score[b]!.compareTo(score[a]!));
+  }
+
   Future<Price> price(String key, Piece p, Candidate type) => _read(() async {
-    final issues = [for (final i in await _get(key, '/types/${type.id}/issues')) if ((i['gregorian_year'] ?? i['year']) == p.coin.year && (p.mint.isEmpty || i['mint_letter'] == p.mint)) i as Map];
+    final all = _issues[type.id] ??= [for (final i in await _get(key, '/types/${type.id}/issues')) i as Map];
+    final issues = [for (final i in all) if ((i['gregorian_year'] ?? i['year']) == p.coin.year && (p.mint.isEmpty || i['mint_letter'] == p.mint)) i];
     if (issues.isEmpty) throw PriceException(Trouble.notFound);
     // Varieties, proofs and errors carry a comment: the plain coin is the one without.
     final issue = issues.firstWhere((i) => (i['comment'] ?? '') == '', orElse: () => issues.first);
-    final r = await _get(key, '/types/${type.id}/issues/${issue['id']}/prices', {'currency': 'EUR'});
+    return priceOf(key, type, issue['id'] as int);
+  });
+
+  /// One request, when the year and mint are already known.
+  Future<Price> priceOf(String key, Candidate type, int issue) => _read(() async {
+    final r = await _get(key, '/types/${type.id}/issues/$issue/prices', {'currency': 'EUR'});
     if (r['currency'] != 'EUR') throw PriceException(Trouble.unexpected);
-    return Price(type.id, type.title, {for (final x in r['prices']) x['grade'] as String: (x['price'] as num).toDouble()}, DateTime.now());
+    return Price(type.id, type.title, {for (final x in r['prices']) x['grade'] as String: (x['price'] as num).toDouble()}, DateTime.now(), issueId: issue);
   });
 }
 

@@ -3,9 +3,11 @@ import 'dart:io';
 import 'package:euromania/domain.dart';
 import 'package:euromania/item_page.dart';
 import 'package:euromania/items.dart';
+import 'package:euromania/prices.dart';
 import 'package:euromania/screens.dart';
 import 'package:euromania/store.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The real catalogue, with nothing written to disk.
@@ -18,6 +20,26 @@ class MemoryStore extends Store {
   @override
   bool get unsent => false;
   @override
+  int requests = 0;
+  @override
+  int requestsToday = 0;
+  @override
+  bool updatePending = false;
+  @override
+  Future<void> setUpdatePending(bool v) async => updatePending = v;
+  @override
+  bool autoPrice = false;
+  final asked = <String>[];
+  @override
+  Future<void> loadPrice(Piece p, Future<Candidate?> Function(List<Candidate>) choose) async {
+    asked.add(p.key); requests++; requestsToday++;
+    if (p.key == missing) throw PriceException(Trouble.notFound);
+    if (several && await choose([Candidate(1, 'a'), Candidate(2, 'b')]) == null) return;
+    prices[p.key] = Price(1, 'a', {'unc': 5}, DateTime.now()); notifyListeners();
+  }
+  bool several = false;
+  String? missing;
+  @override
   Future<void> setCountBy(CountBy v) async { countBy = v; slots = slotsOf(coins, v); notifyListeners(); }
   @override
   Future<void> write(Item i) async {}
@@ -26,6 +48,8 @@ class MemoryStore extends Store {
 }
 
 void main() {
+  setUpAll(initializeDateFormatting);
+
   Future<MemoryStore> pump(WidgetTester tester, {double scale = 1}) async {
     // A narrow phone; an overflow fails the test by itself.
     tester.view..physicalSize = const Size(360, 740)..devicePixelRatio = 1;
@@ -101,6 +125,45 @@ void main() {
     await tester.ensureVisible(find.text('1/$of2024')); await tester.pumpAndSettle();
     await tester.tap(find.text('1/$of2024')); await tester.pumpAndSettle();
     expect(find.textContaining('2024  ·  $of2024'), findsOneWidget); expect(find.text('Borrar filtros'), findsOneWidget);
+  });
+
+  testWidgets('the price is asked for on opening only when wanted, once, and without questions', (tester) async {
+    final s = await pump(tester);
+    s.numistaKey = 'k';
+    final slots = s.slots.where((x) => x.coin.commemorative && x.coin.mints.isEmpty).toList();
+    Future<void> open(Slot x) async { await tester.pumpWidget(MaterialApp(home: DetailPage(s, x, null, key: UniqueKey()))); await tester.pumpAndSettle(); }
+    await open(slots[0]); expect(s.asked, isEmpty);
+    s.autoPrice = true;
+    await open(slots[0]); expect(s.asked, [slots[0].key]);
+    await open(slots[0]); expect(s.asked.length, 1);
+    s.prices[slots[2].key] = Price(1, 'a', {'unc': 5}, DateTime.now().subtract(const Duration(days: 14)));
+    s.prices[slots[3].key] = Price(1, 'a', {'unc': 5}, DateTime.now().subtract(const Duration(days: 15)));
+    await open(slots[2]); expect(s.asked.length, 1, reason: '14 days is not old');
+    await open(slots[3]); expect(s.asked.removeLast(), slots[3].key, reason: '15 days is');
+    s.several = true;
+    await open(slots[1]); expect(s.asked.length, 2);
+    expect(find.byType(SimpleDialog), findsNothing);
+    await tester.scrollUntilVisible(find.textContaining('Hay varias parecidas'), 100, scrollable: find.byType(Scrollable).first);
+  });
+
+  testWidgets('updating the collection asks twice, takes only what is due and leaves the rest for another day', (tester) async {
+    final s = await pump(tester);
+    s.numistaKey = 'k';
+    final p = piecesOf(s.coins).where((x) => x.coin.commemorative && x.mint.isEmpty).take(120).toList();
+    for (final x in p) { await s.addItem(x.key); }
+    s.prices[p[0].key] = Price(1, 'a', {}, DateTime.now()); s.missing = p[1].key;
+    expect(s.due.length, 119); expect(s.cost(s.due), 357);
+    await tester.tap(find.text('Ajustes')); await tester.pumpAndSettle();
+    final button = find.text('Actualizar los precios de mi colección');
+    Future<void> press(Finder f) async { await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }
+    await tester.scrollUntilVisible(button, 100, scrollable: find.byType(Scrollable).last);
+    await press(button); expect(find.textContaining('357'), findsOneWidget); expect(find.textContaining('4 días'), findsOneWidget);
+    await press(find.text('Continuar')); await press(find.text('Cancelar')); expect(s.asked, isEmpty);
+    await press(button); await press(find.text('Continuar')); await press(find.text('Sí, actualizar'));
+    expect(s.asked.length, 100); expect(s.asked, isNot(contains(p[0].key))); expect(s.unplaced, {p[1].key}); expect(s.due.length, 19); expect(s.updatePending, isTrue);
+    s.requestsToday = 0; await s.updateCollection();
+    expect(s.asked.length, 119); expect(s.due, isEmpty); expect(s.updatePending, isFalse);
+    s.requests = 1800; s.requestsToday = 0; s.prices.clear(); await s.updateCollection(); expect(s.asked.length, 119, reason: 'the month is nearly spent');
   });
 
   testWidgets('one button clears every filter', (tester) async {

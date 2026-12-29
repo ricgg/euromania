@@ -45,7 +45,8 @@ class Store extends ChangeNotifier {
   /// The collector's own Numista key. It never leaves the phone except to ask Numista.
   String numistaKey = '';
   static const _secrets = FlutterSecureStorage();
-  final numista = Numista(http.Client());
+  late final numista = Numista(http.Client(), onRequest: _countRequest,
+    readIssuer: (cc) => _prefs.getString('issuer$cc'), writeIssuer: (cc, code) => unawaited(_prefs.setString('issuer$cc', code)));
 
   CountBy get countBy => CountBy.values.asNameMap()[_prefs.getString('countBy')] ?? CountBy.yearAndMint;
   String get name => _prefs.getString('name') ?? '';
@@ -59,13 +60,14 @@ class Store extends ChangeNotifier {
     pictures = {for (final a in (await AssetManifest.loadFromAssetBundle(rootBundle)).listAssets()) if (a.startsWith('assets/coins/') && a.endsWith('.webp')) a};
     items = {for (final r in await _db.query('item', orderBy: 'added')) r['id'] as String: Item.fromRow(r)};
     prices = {for (final r in await _db.query('price')) r['piece'] as String: Price(r['typeId'] as int, r['title'] as String,
-      {for (final e in (jsonDecode(r['prices'] as String) as Map).entries) e.key as String: (e.value as num).toDouble()}, DateTime.fromMillisecondsSinceEpoch(r['at'] as int))};
+      {for (final e in (jsonDecode(r['prices'] as String) as Map).entries) e.key as String: (e.value as num).toDouble()}, DateTime.fromMillisecondsSinceEpoch(r['at'] as int), issueId: r['issueId'] as int?)};
     try { numistaKey = await _secrets.read(key: 'numista') ?? ''; } on PlatformException { numistaKey = ''; }
     await _loadFriends();
     slots = slotsOf(coins, countBy);
     _count();
     _live = Live(http.Client(), readToken: () => _secrets.read(key: 'live'), writeToken: (v) => _secrets.write(key: 'live', value: v));
     try { myId = ShareId.parse(await _secrets.read(key: 'shareId') ?? ''); } on PlatformException { myId = null; }
+    if (updatePending && numistaKey.isNotEmpty) unawaited(updateCollection());
     unawaited(refresh().catchError((_) => <String>[], test: (e) => e is LiveException));
   }
 
@@ -153,26 +155,130 @@ class Store extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Asks Numista and keeps the answer. [choose] settles which coin it is when the titles do not.
-  Future<void> loadPrice(Piece p, Future<Candidate?> Function(List<Candidate>) choose) async {
-    final known = prices[p.key] ?? p.coin.mints.map((m) => prices[Piece(p.coin, m).key]).nonNulls.firstOrNull;
-    var type = known == null ? null : Candidate(known.typeId, known.title);
-    if (type == null) {
-      final list = await numista.candidates(numistaKey, p.coin);
-      type = isClear(p.coin, list, alone: coins.where((c) => c.cc == p.coin.cc && c.year == p.coin.year && c.commemorative == p.coin.commemorative).length == 1) ? list.first : await choose(list);
-      if (type == null) return;
+  /// Requests made to Numista from this phone in the calendar month, which is how it counts them.
+  int get requests => _prefs.getString('requestsMonth') == _month() ? _prefs.getInt('requests') ?? 0 : 0;
+  static String _month() { final d = DateTime.now(); return '${d.year}-${d.month}'; }
+
+  void _countRequest() {
+    final n = requests + 1;
+    unawaited(_prefs.setInt('requests', n));
+    unawaited(_prefs.setString('requestsMonth', _month()));
+    final today = requestsToday + 1;
+    unawaited(_prefs.setInt('requestsToday', today));
+    unawaited(_prefs.setString('requestsDay', _day()));
+    notifyListeners();
+  }
+
+  /// Whether opening a coin asks for its price. Off at first: each coin uses up some of the monthly allowance.
+  bool get autoPrice => _prefs.getBool('autoPrice') ?? false;
+  Future<void> setAutoPrice(bool v) async { await _prefs.setBool('autoPrice', v); _asked.clear(); notifyListeners(); }
+
+  final _asked = <String>{};
+
+  /// Whether to ask now, on opening the coin: only what is missing or 15 days old, and once each time the app runs.
+  bool wantsPrice(Piece p) => autoPrice && numistaKey.isNotEmpty && (prices[p.key]?.old ?? true) && _asked.add(p.key);
+
+  /// Coins whose match the collector turned down: from then on they are asked, never guessed.
+  final _doubted = <String>{};
+
+  /// Numista's coin for others of the same one: another mint, or another year of an ordinary design.
+  List<Candidate> _relatives(Piece p) {
+    final found = <int, Candidate>{};
+    for (final o in piecesOf(coins.where((c) => c.id == p.coin.id || !p.coin.commemorative && !c.commemorative && c.cc == p.coin.cc && c.series == p.coin.series))) {
+      final x = prices[o.key];
+      if (x != null) found[x.typeId] = Candidate(x.typeId, x.title);
     }
-    final price = await numista.price(numistaKey, p, type);
+    return found.values.toList();
+  }
+
+  /// Asks Numista and keeps the answer. [choose] settles which coin it is when the titles do not; null leaves it unasked.
+  /// It takes one request when the coin is known, and up to three or four the first time.
+  Future<void> loadPrice(Piece p, Future<Candidate?> Function(List<Candidate>) choose) async {
+    final known = prices[p.key], doubted = _doubted.contains(p.coin.id);
+    if (known?.issueId != null) return _keepPrice(p, await numista.priceOf(numistaKey, Candidate(known!.typeId, known.title), known.issueId!));
+    if (!doubted) {
+      for (final type in _relatives(p)) {
+        // An ordinary design may be split in two there, by the map: then that year is in the other.
+        try { return await _keepPrice(p, await numista.price(numistaKey, p, type)); } on PriceException catch (e) { if (e.trouble != Trouble.notFound) rethrow; }
+      }
+    }
+    final list = await numista.candidates(numistaKey, p.coin);
+    final alone = coins.where((c) => c.cc == p.coin.cc && c.year == p.coin.year && c.commemorative == p.coin.commemorative).length == 1;
+    final type = !doubted && isClear(p.coin, list, alone: alone) ? list.first : await choose(list);
+    if (type == null) return;
+    await _keepPrice(p, await numista.price(numistaKey, p, type));
+    _doubted.remove(p.coin.id);
+  }
+
+  Future<void> _keepPrice(Piece p, Price price) async {
     prices[p.key] = price;
     notifyListeners();
-    await _db.insert('price', {'piece': p.key, 'typeId': price.typeId, 'title': price.title, 'prices': jsonEncode(price.byGrade), 'at': price.at.millisecondsSinceEpoch}, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _db.insert('price', {'piece': p.key, 'typeId': price.typeId, 'issueId': price.issueId, 'title': price.title, 'prices': jsonEncode(price.byGrade), 'at': price.at.millisecondsSinceEpoch}, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   /// Forgets a price, and with it which Numista coin it came from.
   Future<void> forgetPrice(Coin c) async {
+    _doubted.add(c.id);
     for (final p in piecesOf([c])) { prices.remove(p.key); await _db.delete('price', where: 'piece = ?', whereArgs: [p.key]); }
     notifyListeners();
   }
+
+  // Bringing the whole collection up to date, a part each day so that the month's allowance lasts.
+
+  static const perDay = 100;
+
+  /// Requests kept back each month for the coins opened by hand.
+  static const reserve = 200;
+
+  bool updating = false;
+  int updated = 0, toUpdate = 0;
+
+  /// Those Numista did not place by itself. They wait for the collector to open them.
+  final unplaced = <String>{};
+
+  /// My coins without a price or with one 15 days old.
+  List<Piece> get due => [for (final p in piecesOf(coins)) if (owned.containsKey(p.key) && !unplaced.contains(p.key) && (prices[p.key]?.old ?? true)) p];
+
+  /// Roughly what it takes, so the collector can decide.
+  int cost(List<Piece> l) => l.fold(0, (n, p) => n + (prices[p.key]?.issueId != null ? 1 : 3));
+
+  /// Whether some are left for the next days.
+  bool get updatePending => _prefs.getBool('updatePending') ?? false;
+  Future<void> setUpdatePending(bool v) => _prefs.setBool('updatePending', v);
+
+  int get requestsToday => _prefs.getString('requestsDay') == _day() ? _prefs.getInt('requestsToday') ?? 0 : 0;
+  static String _day() { final d = DateTime.now(); return '${d.year}-${d.month}-${d.day}'; }
+
+  /// Stops at the day's part or when told; what is left goes on by itself on opening the app another day.
+  Future<PriceException?> updateCollection() async {
+    if (updating) return null;
+    final list = due;
+    updating = true; updated = 0; toUpdate = list.length;
+    await setUpdatePending(true);
+    notifyListeners();
+    PriceException? problem;
+    try {
+      for (final p in list) {
+        if (!updating || requestsToday >= perDay || requests >= Numista.allowance - reserve) break;
+        try {
+          await loadPrice(p, (_) async => null);
+          if (prices[p.key]?.old ?? true) unplaced.add(p.key);
+        } on PriceException catch (e) {
+          if (e.trouble != Trouble.notFound && e.trouble != Trouble.unexpected) { problem = e; break; }
+          unplaced.add(p.key);
+        }
+        updated++;
+        notifyListeners();
+      }
+    } finally {
+      updating = false;
+      if (due.isEmpty) await setUpdatePending(false);
+      notifyListeners();
+    }
+    return problem;
+  }
+
+  Future<void> stopUpdate() async { updating = false; await setUpdatePending(false); notifyListeners(); }
 
   /// What the priced coins of the collection add up to, and how many have no figure.
   ({double total, int without}) get worth {
