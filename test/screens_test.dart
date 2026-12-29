@@ -192,6 +192,16 @@ void main() {
     }
   });
 
+  testWidgets('a huge value fits, with the potential one below the facial one', (tester) async {
+    final s = await pump(tester, scale: 1.6), p = piecesOf(s.coins).first, now = DateTime.now();
+    s.items = {'1': Item('1', p.key, now.millisecondsSinceEpoch, grade: 'UNC')};
+    s.prices = {p.key: Price(1, 'x', {'unc': 12345678.9}, now)}; s.priceLog = {p.key: [(now, {'unc': 12345678.9})]};
+    await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: StatsPage(s))); await tester.pumpAndSettle();
+    final big = tester.getRect(find.text('12.345.678,90\u00a0€').first);
+    expect(big.left, greaterThanOrEqualTo(0)); expect(big.right, lessThanOrEqualTo(360));
+    expect(tester.getTopLeft(find.text('Valor potencial')).dy, greaterThan(tester.getBottomLeft(find.text('2,00\u00a0€').first).dy));
+  });
+
   testWidgets('from the analytics to the coins that lack something, until none does', (tester) async {
     for (final scale in [1.6, 1.0]) {
       final s = await pump(tester, scale: scale), p = piecesOf(s.coins).where((x) => x.coin.commemorative && x.mint.isEmpty).toList();

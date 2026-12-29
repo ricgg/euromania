@@ -56,16 +56,16 @@ class _StatsPageState extends State<StatsPage> {
       final recent = items.where(isDated).toList()..sort((a, b) => b.added - a.added);
       final undated = items.length - recent.length;
       Widget title(String a, [String? b]) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(a, style: text.titleMedium?.copyWith(fontWeight: FontWeight.bold)), if (b != null) Text(b, style: text.bodySmall)]);
-      Widget tile(String label, String value, String note, [Color? key]) => _Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Widget tile(String label, String value, String note, [Color? key]) => _Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(spacing: 6, children: [if (key != null) _Key(key), Flexible(child: Text(label, style: text.bodySmall))]),
-        FittedBox(fit: BoxFit.scaleDown, child: Text(value, style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w600))),
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w600))),
         Text(note, style: text.bodySmall),
       ]));
       return ListView(padding: const EdgeInsets.all(16), children: [
-        IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 8, children: [
-          Expanded(child: tile(t('Valor facial', 'Face value'), euros(last.facial), t('${_coins(last.coins)} × 2 €', '${_coins(last.coins)} × €2'), ink.facial)),
-          Expanded(child: tile(t('Valor potencial', 'Potential value'), euros(last.potential), gain < 0.005 ? t('Igual que el facial', 'Same as face value') : '+${euros(gain)} (+${number((gain / last.facial * 100).round())} %)', ink.potential)),
-        ])),
+        // One above the other: a large value needs the whole width.
+        tile(t('Valor facial', 'Face value'), euros(last.facial), t('${_coins(last.coins)} × 2 €', '${_coins(last.coins)} × €2'), ink.facial),
+        const SizedBox(height: 8),
+        tile(t('Valor potencial', 'Potential value'), euros(last.potential), gain < 0.005 ? t('Igual que el facial', 'Same as face value') : '+${euros(gain)} (+${number((gain / last.facial * 100).round())} %)', ink.potential),
         if (without > 0) Padding(padding: const EdgeInsets.only(top: 8), child: Material(color: Theme.of(context).colorScheme.secondaryContainer, borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias, child: ListTile(
           leading: const Icon(Icons.edit_note), trailing: const Icon(Icons.chevron_right),
           title: Text(t('${_coins(without)} sin precio o sin estado', '${_coins(without)} without a price or condition')),
