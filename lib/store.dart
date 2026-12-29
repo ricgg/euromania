@@ -16,6 +16,7 @@ import 'domain.dart';
 import 'items.dart';
 import 'live.dart';
 import 'prices.dart';
+import 'stats.dart';
 
 class Friend {
   Friend(this.id, this.name, this.sentAt, this.pieces, {this.grades = const {}, this.code});
@@ -42,6 +43,9 @@ class Store extends ChangeNotifier {
   List<Friend> friends = [];
   Map<String, Price> prices = {};
 
+  /// The prices of the past, one a day at most, for the chart of the collection's value.
+  PriceLog priceLog = {};
+
   /// The collector's own Numista key. It never leaves the phone except to ask Numista.
   String numistaKey = '';
   static const _secrets = FlutterSecureStorage();
@@ -61,6 +65,9 @@ class Store extends ChangeNotifier {
     items = {for (final r in await _db.query('item', orderBy: 'added')) r['id'] as String: Item.fromRow(r)};
     prices = {for (final r in await _db.query('price')) r['piece'] as String: Price(r['typeId'] as int, r['title'] as String,
       {for (final e in (jsonDecode(r['prices'] as String) as Map).entries) e.key as String: (e.value as num).toDouble()}, DateTime.fromMillisecondsSinceEpoch(r['at'] as int), issueId: r['issueId'] as int?)};
+    for (final r in await _db.query('price_log', orderBy: 'at')) {
+      (priceLog[r['piece'] as String] ??= []).add((DateTime.fromMillisecondsSinceEpoch(r['at'] as int), {for (final e in (jsonDecode(r['prices'] as String) as Map).entries) e.key as String: (e.value as num).toDouble()}));
+    }
     try { numistaKey = await _secrets.read(key: 'numista') ?? ''; } on PlatformException { numistaKey = ''; }
     await _loadFriends();
     slots = slotsOf(coins, countBy);
@@ -212,14 +219,21 @@ class Store extends ChangeNotifier {
 
   Future<void> _keepPrice(Piece p, Price price) async {
     prices[p.key] = price;
+    final log = priceLog[p.key] ??= [];
+    if (log.isNotEmpty && dayOf(log.last.$1) == dayOf(price.at)) log.removeLast();
+    log.add((price.at, price.byGrade));
     notifyListeners();
+    await _db.insert('price_log', {'piece': p.key, 'day': '${dayOf(price.at)}', 'at': price.at.millisecondsSinceEpoch, 'prices': jsonEncode(price.byGrade)}, conflictAlgorithm: ConflictAlgorithm.replace);
     await _db.insert('price', {'piece': p.key, 'typeId': price.typeId, 'issueId': price.issueId, 'title': price.title, 'prices': jsonEncode(price.byGrade), 'at': price.at.millisecondsSinceEpoch}, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   /// Forgets a price, and with it which Numista coin it came from.
   Future<void> forgetPrice(Coin c) async {
     _doubted.add(c.id);
-    for (final p in piecesOf([c])) { prices.remove(p.key); await _db.delete('price', where: 'piece = ?', whereArgs: [p.key]); }
+    for (final p in piecesOf([c])) {
+      prices.remove(p.key); priceLog.remove(p.key);
+      for (final table in ['price', 'price_log']) { await _db.delete(table, where: 'piece = ?', whereArgs: [p.key]); }
+    }
     notifyListeners();
   }
 
@@ -280,12 +294,15 @@ class Store extends ChangeNotifier {
 
   Future<void> stopUpdate() async { updating = false; await setUpdatePending(false); notifyListeners(); }
 
-  /// What the priced coins of the collection add up to, and how many have no figure.
+  late final _pieces = {for (final p in piecesOf(coins)) p.key: p};
+  Piece? pieceOf(String key) => _pieces[key];
+
+  /// The potential value of the collection, and how many coins count only as their 2 euros for want of a price or a condition.
   ({double total, int without}) get worth {
     var total = 0.0, without = 0;
     for (final i in items.values) {
-      final each = prices[i.piece]?.worth(i.grade);
-      if (each == null) { without++; } else { total += each; }
+      if (prices[i.piece]?.worth(i.grade) == null) without++;
+      total += potentialOf(prices[i.piece]?.byGrade, i.grade);
     }
     return (total: total, without: without);
   }

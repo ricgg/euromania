@@ -24,7 +24,8 @@ class Price {
   Iterable<String> get shown => byGrade.containsKey('vf') || byGrade.containsKey('xf') ? grades.skip(3) : grades;
 
   /// For the grade the collector chose. Without one, or for a proof, there is no single figure to give.
-  double? worth(String grade) => switch (grade) { 'C' => byGrade['xf'] ?? byGrade['vf'], 'UNC' || 'BU' => byGrade['unc'], _ => null };
+  double? worth(String grade) => worthOf(byGrade, grade);
+  static double? worthOf(Map<String, double> byGrade, String grade) => switch (grade) { 'C' => byGrade['xf'] ?? byGrade['vf'], 'UNC' || 'BU' => byGrade['unc'], _ => null };
 }
 
 /// A coin of Numista's catalogue that may be ours.

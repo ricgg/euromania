@@ -11,6 +11,8 @@ import 'item_page.dart';
 import 'items.dart';
 import 'live.dart';
 import 'prices.dart';
+import 'stats.dart';
+import 'stats_page.dart';
 import 'store.dart';
 
 const _green = Color(0xFF1F7A4D);
@@ -267,12 +269,20 @@ class _CollectionViewState extends State<CollectionView> {
       _Box(color: colors.primaryContainer, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('${number(total.have)} / ${number(total.total)}', style: Theme.of(context).textTheme.displaySmall?.copyWith(fontWeight: FontWeight.w900)),
         const SizedBox(height: 12), _bar(total.fraction, height: 8), const SizedBox(height: 8),
-        if (widget.store.prices.isNotEmpty && owned.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(
-          t('Valor estimado de toda la colección: ', 'Estimated value of the whole collection: ') + euros(widget.store.worth.total) + (widget.store.worth.without == 0 ? '' : t(' · ${widget.store.worth.without} sin precio o sin estado', ' · ${widget.store.worth.without} without price or grade')))),
         Wrap(spacing: 8, children: [
           ActionChip(label: Text(t('Me faltan ${number(total.total - total.have)}', 'Missing ${number(total.total - total.have)}')), onPressed: () => widget.go(Show.missing, scope)),
           ActionChip(label: Text(t('Repetidas ${number(repeated)}', 'Repeated ${number(repeated)}')), onPressed: () => widget.go(Show.repeated, scope)),
         ]),
+      ])),
+      const SizedBox(height: 8),
+      _Box(onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => StatsPage(widget.store))), child: Row(spacing: 12, children: [
+        Icon(Icons.insights, color: colors.primary),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(t('Analíticas', 'Analytics'), style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(owned.isEmpty ? t('Cuánto vale tu colección y cómo crece', 'What your collection is worth and how it grows')
+            : t('Facial ${euros(widget.store.items.length * face)} · Potencial ${euros(widget.store.worth.total)}', 'Face ${euros(widget.store.items.length * face)} · Potential ${euros(widget.store.worth.total)}'), style: Theme.of(context).textTheme.bodySmall),
+        ])),
+        const Icon(Icons.chevron_right),
       ])),
       const SizedBox(height: 12),
       SegmentedButton<bool>(showSelectedIcon: false, selected: {byYear}, onSelectionChanged: (v) => setState(() => byYear = v.first), segments: [

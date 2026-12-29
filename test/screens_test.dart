@@ -5,6 +5,7 @@ import 'package:euromania/item_page.dart';
 import 'package:euromania/items.dart';
 import 'package:euromania/prices.dart';
 import 'package:euromania/screens.dart';
+import 'package:euromania/stats_page.dart';
 import 'package:euromania/store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -164,6 +165,27 @@ void main() {
     s.requestsToday = 0; await s.updateCollection();
     expect(s.asked.length, 119); expect(s.due, isEmpty); expect(s.updatePending, isFalse);
     s.requests = 1800; s.requestsToday = 0; s.prices.clear(); await s.updateCollection(); expect(s.asked.length, 119, reason: 'the month is nearly spent');
+  });
+
+  testWidgets('the analytics fit a narrow phone with any amount of coins, and answer to touch', (tester) async {
+    final now = DateTime(2027, 6, 15, 12);
+    for (final (n, scale) in [(0, 1.0), (1, 1.0), (300, 1.0), (300, 1.6)]) {
+      final s = await pump(tester, scale: scale), p = piecesOf(s.coins).toList();
+      for (var i = 0; i < n; i++) {
+        final at = now.subtract(Duration(days: i * 3));
+        s.items['$i'] = Item('$i', p[i].key, at.millisecondsSinceEpoch, grade: 'UNC');
+        s.prices[p[i].key] = Price(1, 'x', {'unc': 2.0 + i}, at); s.priceLog[p[i].key] = [(at, {'unc': 2.0 + i})];
+      }
+      await tester.pumpWidget(MaterialApp(home: StatsPage(s, now: now, key: UniqueKey()))); await tester.pumpAndSettle();
+      if (n == 0) { expect(find.textContaining('Añade monedas'), findsOneWidget); continue; }
+      for (final span in ['30 días', 'Todo', '12 meses']) { await tester.tap(find.text(span)); await tester.pumpAndSettle(); }
+      expect(find.textContaining(' · ${n == 1 ? '1 moneda' : '$n monedas'}'), findsWidgets);
+      final chart = find.byWidgetPredicate((w) => w is CustomPaint && w.size.height == 190);
+      await tester.ensureVisible(chart); await tester.pumpAndSettle();
+      await tester.tapAt(tester.getTopLeft(chart) + const Offset(80, 60)); await tester.pumpAndSettle();
+      if (n > 1) expect(find.textContaining('2026 · '), findsWidgets);
+      await tester.scrollUntilVisible(find.textContaining('Son estimaciones'), 300, scrollable: find.byType(Scrollable).first);
+    }
   });
 
   testWidgets('one button clears every filter', (tester) async {

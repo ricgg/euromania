@@ -31,6 +31,7 @@ void main() {
       final items = [for (final r in await db.query('item', orderBy: 'piece, added')) Item.fromRow(r)];
       expect([for (final i in items) (i.piece, i.grade, i.photos.join())], [('a', 'BU', 'x.jpg'), ('a', 'BU', ''), ('a', 'BU', ''), ('b@D', '', '')]);
       expect((await db.query('owned')).length, 3); expect((await db.query('friend')).single, containsPair('grades', '{}')); expect([for (final r in await db.query('price')) (r['typeId'], r['issueId'])], version == 2 ? [(7, null)] : isEmpty);
+      expect([for (final r in await db.query('price_log')) (r['piece'], r['at'])], version == 2 ? [('a', 1)] : isEmpty);
       await db.close(); await factory.deleteDatabase(path);
     });
   }
