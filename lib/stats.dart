@@ -64,13 +64,25 @@ ValuePoint _at(DateTime day, Iterable<Item> items, PriceLog log) {
   return ValuePoint(day, coins, total);
 }
 
-enum Span { month, year, all }
+/// Eraria's ranges, but for its single day: there is one value a day here. [code] is their name in the full-screen chart.
+enum Span {
+  week(7, '7D'), month(30, '1M'), quarter(91, '3M'), half(182, '6M'), year(365, '1A'), five(1826, '5A'), all(null, 'MAX');
+  const Span(this.days, this.code);
+  final int? days;
+  final String code;
+}
 
-DateTime? startOf(Span s, DateTime now) => switch (s) {
-  Span.month => DateTime(now.year, now.month, now.day - 29),
-  Span.year => DateTime(now.year, now.month - 11),
-  Span.all => null,
-};
+DateTime? startOf(Span s, DateTime now) => s.days == null ? null : DateTime(now.year, now.month, now.day - s.days! + 1);
+
+/// Those inside the history, and the shortest that reaches past it, which shows it whole. The week, always.
+Set<Span> spansFor(DateTime first, DateTime now) {
+  final result = <Span>{Span.week};
+  for (final s in Span.values) {
+    result.add(s);
+    if (s.days == null || startOf(s, now)!.isBefore(first)) break;
+  }
+  return result;
+}
 
 /// The part of the history from [start] on, beginning with how things stood then.
 List<ValuePoint> since(List<ValuePoint> l, DateTime? start) {
@@ -93,11 +105,15 @@ List<Bucket> additions(Iterable<Item> items, Span span, DateTime now) {
   final dates = [for (final i in items) if (isDated(i)) dayOf(addedOn(i))]..sort();
   if (dates.isEmpty) return const [];
   final first = dates.first, months = (now.year - first.year) * 12 + now.month - first.month + 1;
-  final unit = switch (span) { Span.month => Unit.day, Span.year => Unit.month, Span.all => months > 24 ? Unit.year : Unit.month };
+  final unit = switch (span) { Span.week || Span.month => Unit.day, Span.quarter || Span.half || Span.year => Unit.month, _ => months > 24 ? Unit.year : Unit.month };
   DateTime trim(DateTime d) => switch (unit) { Unit.day => d, Unit.month => DateTime(d.year, d.month), Unit.year => DateTime(d.year) };
   DateTime next(DateTime d) => switch (unit) { Unit.day => DateTime(d.year, d.month, d.day + 1), Unit.month => DateTime(d.year, d.month + 1), Unit.year => DateTime(d.year + 1) };
-  // At least half a year of months, so a new collection is not one lone bar.
-  var from = startOf(span, now) ?? (unit == Unit.year ? first : months < 6 ? DateTime(now.year, now.month - 5) : first);
+  var from = switch (span) {
+    Span.week || Span.month => startOf(span, now)!,
+    Span.quarter => DateTime(now.year, now.month - 2), Span.half => DateTime(now.year, now.month - 5), Span.year => DateTime(now.year, now.month - 11),
+    // At least half a year of months, so a new collection is not one lone bar.
+    _ => unit == Unit.year ? first : months < 6 ? DateTime(now.year, now.month - 5) : first,
+  };
   final count = <DateTime, int>{};
   for (final d in dates) { count.update(trim(d), (n) => n + 1, ifAbsent: () => 1); }
   return [for (from = trim(from); !from.isAfter(now); from = next(from)) Bucket(from, unit, count[from] ?? 0)];

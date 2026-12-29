@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'coin_art.dart';
 import 'domain.dart';
+import 'full_chart_page.dart';
 import 'gaps_page.dart';
 import 'item_page.dart';
 import 'items.dart';
@@ -27,7 +28,7 @@ class _Ink {
 
 String _locale() => isEnglish ? 'en' : 'es';
 String _date(DateTime d) => DateFormat.yMMMd(_locale()).format(d);
-String _short(double v) => v >= 10000 ? '${NumberFormat.compact(locale: _locale()).format(v)} €' : '${NumberFormat.decimalPattern(_locale()).format(v)} €';
+String _short(double v) => '${v >= 10000 ? NumberFormat.compact(locale: _locale()).format(v) : number(v.round())} €';
 String _bucket(Bucket b) => switch (b.unit) { Unit.day => _date(b.start), Unit.month => DateFormat.yMMMM(_locale()).format(b.start), Unit.year => '${b.start.year}' };
 String _coins(int n) => n == 1 ? t('1 moneda', '1 coin') : t('${number(n)} monedas', '${number(n)} coins');
 
@@ -42,7 +43,7 @@ class StatsPage extends StatefulWidget {
 }
 
 class _StatsPageState extends State<StatsPage> {
-  Span span = Span.year;
+  Span picked = Span.year;
   bool all = false;
 
   @override
@@ -52,6 +53,7 @@ class _StatsPageState extends State<StatsPage> {
       final s = widget.store, items = s.items.values.toList(), text = Theme.of(context).textTheme, ink = _Ink(context);
       if (items.isEmpty) return Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(t('Añade monedas a tu colección y aquí verás cuánto vale y cómo crece.', 'Add coins to your collection to see here what it is worth and how it grows.'), textAlign: TextAlign.center)));
       final now = widget.now ?? DateTime.now(), history = valueHistory(items, s.priceLog, now), last = history.last, gain = last.potential - last.facial;
+      final spans = spansFor(history.first.day, now), span = spans.contains(picked) ? picked : spans.last;
       final points = since(history, startOf(span, now)), buckets = additions(items, span, now), without = s.worth.without;
       final recent = items.where(isDated).toList()..sort((a, b) => b.added - a.added);
       final undated = items.length - recent.length;
@@ -72,12 +74,14 @@ class _StatsPageState extends State<StatsPage> {
           subtitle: Text(t('${without == 1 ? 'Cuenta' : 'Cuentan'} por sus 2 €. Toca para ${without == 1 ? 'completarla' : 'completarlas'}.', 'Counted as €2 each. Tap to complete.')),
           onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GapsPage(s)))))),
         const SizedBox(height: 16),
-        Wrap(spacing: 8, children: [for (final (v, name) in [(Span.month, t('30 días', '30 days')), (Span.year, t('12 meses', '12 months')), (Span.all, t('Todo', 'All'))])
-          ChoiceChip(label: Text(name), selected: span == v, showCheckmark: false, onSelected: (_) => setState(() => span = v))]),
-        const SizedBox(height: 8),
         _Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
-          title(t('Cuánto vale mi colección', 'What my collection is worth'), t('Toca el gráfico para ver un día', 'Touch the chart to see a day')),
-          _ValueChart(points, now, key: ValueKey(span)),
+          title(t('Cuánto vale mi colección', 'What my collection is worth'), t('Mantén pulsado y desliza para ver un día', 'Press and slide to see a day')),
+          _ValueChart(points, key: ValueKey(span)),
+          Row(children: [
+            Expanded(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [for (final v in Span.values) _RangeChip(v, selected: v == span, onTap: spans.contains(v) ? () => setState(() => picked = v) : null)]))),
+            IconButton.filledTonal(tooltip: t('Ampliar el gráfico', 'Expand the chart'), icon: const Icon(Icons.open_in_full, size: 20),
+              onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => FullChartPage(s, history, span)))),
+          ]),
         ])),
         const SizedBox(height: 8),
         _Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
@@ -123,12 +127,36 @@ class _Key extends StatelessWidget {
   Widget build(BuildContext context) => Container(width: 14, height: 3, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)));
 }
 
+/// A bare chip, boxed when picked and faint when there is no history for it, as in Eraria.
+class _RangeChip extends StatelessWidget {
+  const _RangeChip(this.span, {required this.selected, required this.onTap});
+  final Span span;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  static String nameOf(Span s) => switch (s) { Span.year => t('1A', '1Y'), Span.five => t('5A', '5Y'), Span.all => t('Máx', 'Max'), _ => s.code };
+  static String _spoken(Span s) => switch (s) {
+    Span.week => t('7 días', '7 days'), Span.month => t('1 mes', '1 month'), Span.quarter => t('3 meses', '3 months'), Span.half => t('6 meses', '6 months'),
+    Span.year => t('1 año', '1 year'), Span.five => t('5 años', '5 years'), Span.all => t('Todo', 'All') };
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(button: true, selected: selected, enabled: onTap != null, label: _spoken(span), excludeSemantics: true, onTap: onTap, child: InkWell(
+      onTap: onTap, borderRadius: BorderRadius.circular(10),
+      child: Container(constraints: const BoxConstraints(minWidth: 44, minHeight: 44), padding: const EdgeInsets.symmetric(horizontal: 10), alignment: Alignment.center,
+        decoration: selected ? BoxDecoration(color: colors.surfaceContainerHighest, borderRadius: BorderRadius.circular(10)) : null,
+        child: Text(nameOf(span), style: TextStyle(fontWeight: FontWeight.w500, color: (selected ? colors.onSurface : colors.onSurfaceVariant).withValues(alpha: onTap == null ? 0.4 : 1))))));
+  }
+}
+
 const _height = 190.0;
 
+/// Eraria's small value chart: two bare lines, with only the highest and lowest figures beside them.
+/// Pressing and sliding reads a day out; letting go comes back to the latest.
 class _ValueChart extends StatefulWidget {
-  const _ValueChart(this.points, this.now, {super.key});
+  const _ValueChart(this.points, {super.key});
   final List<ValuePoint> points;
-  final DateTime now;
   @override
   State<_ValueChart> createState() => _ValueChartState();
 }
@@ -142,8 +170,8 @@ class _ValueChartState extends State<_ValueChart> {
   @override
   Widget build(BuildContext context) {
     final ink = _Ink(context), l = widget.points, text = Theme.of(context).textTheme;
-    final top = l.map((p) => max(p.potential, p.facial)).reduce(max), step = niceStep(top), ceiling = max(step, (top / step).ceil() * step);
-    final left = [for (var v = 0.0; v <= ceiling + step / 2; v += step) ink.text(_short(v)).width].reduce(max) + 8;
+    final top = l.map((p) => p.potential).reduce(max), low = l.map((p) => p.facial).reduce(min);
+    final right = max(ink.text(_short(top)).width, ink.text(_short(low)).width) + 8;
     final from = l.first.day, days = max(1, l.last.day.difference(from).inHours / 24), shown = picked == null ? l.last : at(picked!), day = picked ?? l.last.day;
     Widget value(Color c, String name, double v) => Text.rich(TextSpan(children: [
       WidgetSpan(alignment: PlaceholderAlignment.middle, child: Padding(padding: const EdgeInsets.only(right: 6), child: _Key(c))),
@@ -151,51 +179,46 @@ class _ValueChartState extends State<_ValueChart> {
     ]));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
       // It is the legend as well, so it is always there.
-      Wrap(spacing: 16, runSpacing: 4, children: [
-        Text('${_date(day)} · ${_coins(shown.coins)}', style: text.bodySmall),
-        value(ink.potential, t('potencial', 'potential'), shown.potential), value(ink.facial, t('facial', 'face'), shown.facial),
-      ]),
+      Text('${_date(day)} · ${_coins(shown.coins)}', style: text.bodySmall),
+      Wrap(spacing: 16, runSpacing: 4, children: [value(ink.potential, t('potencial', 'potential'), shown.potential), value(ink.facial, t('facial', 'face'), shown.facial)]),
       Semantics(
         label: t('Valor de la colección, del ${_date(from)} al ${_date(l.last.day)}: potencial de ${euros(l.first.potential)} a ${euros(l.last.potential)}, facial de ${euros(l.first.facial)} a ${euros(l.last.facial)}',
           'Collection value, from ${_date(from)} to ${_date(l.last.day)}: potential from ${euros(l.first.potential)} to ${euros(l.last.potential)}, face from ${euros(l.first.facial)} to ${euros(l.last.facial)}'),
         child: LayoutBuilder(builder: (_, box) {
-          void pick(double x) => setState(() { final d = ((x - left) / (box.maxWidth - left - 8) * days).round().clamp(0, days.round()); picked = DateTime(from.year, from.month, from.day + d); });
-          return GestureDetector(behavior: HitTestBehavior.opaque, onTapDown: (e) => pick(e.localPosition.dx), onHorizontalDragUpdate: (e) => pick(e.localPosition.dx),
-            child: CustomPaint(size: Size(box.maxWidth, _height), painter: _ValuePainter(l, ink, left, days.toDouble(), step, ceiling, picked == null ? null : (day, shown))));
+          void pick(double x) => setState(() { final d = (x / (box.maxWidth - right) * days).round().clamp(0, days.round()); picked = DateTime(from.year, from.month, from.day + d); });
+          void release() => setState(() => picked = null);
+          return GestureDetector(behavior: HitTestBehavior.opaque,
+            onTapDown: (e) => pick(e.localPosition.dx), onTapUp: (_) => release(), onTapCancel: () {},
+            onHorizontalDragStart: (e) => pick(e.localPosition.dx), onHorizontalDragUpdate: (e) => pick(e.localPosition.dx), onHorizontalDragEnd: (_) => release(), onHorizontalDragCancel: release,
+            onLongPressStart: (e) => pick(e.localPosition.dx), onLongPressMoveUpdate: (e) => pick(e.localPosition.dx), onLongPressEnd: (_) => release(),
+            child: CustomPaint(size: Size(box.maxWidth, _height), painter: _ValuePainter(l, ink, right, days.toDouble(), low, top, picked == null ? null : (day, shown))));
         })),
     ]);
   }
 }
 
 class _ValuePainter extends CustomPainter {
-  _ValuePainter(this.points, this.ink, this.left, this.days, this.step, this.ceiling, this.picked);
+  _ValuePainter(this.points, this.ink, this.labels, this.days, this.low, this.top, this.picked);
   final List<ValuePoint> points;
   final _Ink ink;
-  final double left, days, step, ceiling;
+  final double labels, days, low, top;
   final (DateTime, ValuePoint)? picked;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final foot = ink.text('0').height + 6, bottom = size.height - foot, right = size.width - 8, top = ink.text('0').height / 2;
-    double x(DateTime d) => left + (right - left) * d.difference(points.first.day).inHours / 24 / days;
-    double y(double v) => bottom - (bottom - top) * v / ceiling;
-    final hair = Paint()..color = ink.grid..strokeWidth = 1;
-    for (var v = 0.0; v <= ceiling + step / 2; v += step) {
-      canvas.drawLine(Offset(left, y(v)), Offset(right, y(v)), hair);
-      final p = ink.text(_short(v)); p.paint(canvas, Offset(left - 8 - p.width, y(v) - p.height / 2));
-    }
-    final a = ink.text(_date(points.first.day)), b = ink.text(_date(points.last.day));
-    a.paint(canvas, Offset(left, bottom + 6)); b.paint(canvas, Offset(right - b.width, bottom + 6));
-    if (picked case (final day, _)?) canvas.drawLine(Offset(x(day), top), Offset(x(day), bottom), Paint()..color = ink.scheme.onSurfaceVariant..strokeWidth = 1);
+    final half = ink.text('0').height / 2, bottom = size.height - half, right = size.width - labels;
+    double x(DateTime d) => right * d.difference(points.first.day).inHours / 24 / days;
+    double y(double v) => top == low ? size.height / 2 : bottom - (bottom - half) * (v - low) / (top - low);
+    for (final v in {top, low}) { final p = ink.text(_short(v)); p.paint(canvas, Offset(size.width - p.width, y(v) - p.height / 2)); }
+    if (picked case (final day, _)?) canvas.drawLine(Offset(x(day), 0), Offset(x(day), size.height), Paint()..color = ink.scheme.onSurfaceVariant..strokeWidth = 1);
     // Potential goes first and facial over it, so that where they are equal the lower one is seen.
     for (final (color, value) in [(ink.potential, (ValuePoint p) => p.potential), (ink.facial, (ValuePoint p) => p.facial)]) {
       // Steps: the value holds until the day something changes.
       var level = y(value(points.first));
       final path = Path()..moveTo(x(points.first.day), level);
       for (final p in points.skip(1)) { path.lineTo(x(p.day), level); level = y(value(p)); path.lineTo(x(p.day), level); }
-      canvas.drawPath(path, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 2..strokeJoin = StrokeJoin.round..strokeCap = StrokeCap.round);
-      final p = picked?.$2 ?? points.last, at = Offset(x(picked?.$1 ?? points.last.day), y(value(p)));
-      canvas..drawCircle(at, 6, Paint()..color = ink.surface)..drawCircle(at, 4, Paint()..color = color);
+      canvas.drawPath(path, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 1.75..strokeJoin = StrokeJoin.round..strokeCap = StrokeCap.round);
+      if (picked case (final day, final p)?) canvas..drawCircle(Offset(x(day), y(value(p))), 6, Paint()..color = ink.surface)..drawCircle(Offset(x(day), y(value(p))), 4, Paint()..color = color);
     }
   }
 

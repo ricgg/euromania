@@ -50,3 +50,4 @@ app.*.map.json
 # Rights to be cleared first: see README
 /assets/coins/*.webp
 __pycache__/
+/chart-web/node_modules/

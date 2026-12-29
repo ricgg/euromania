@@ -10,7 +10,7 @@ App para coleccionistas de monedas de 2 €, para Android y iPhone. En español 
 - **Rareza:** cinco clases según la tirada, con su explicación, un filtro y las más raras primero.
 - **Precios:** valor estimado por estado, de Numista, con la clave gratuita de cada uno (2.000 consultas al mes, con su contador). Se puede pedir solo al abrir una moneda y poner al día la colección entera, repartida por días, y un enlace a las ventas cerradas en eBay.
 - **Mi colección:** por país, por año, por valor o por rareza, cuántas te faltan y cuáles tienes repetidas. Cada moneda tiene su ficha: estado, ceca, fotos, cómo la conseguiste, de quién, cuándo, dónde y notas.
-- **Analíticas:** valor facial (2 € por moneda) y potencial (los precios de Numista según el estado) a lo largo del tiempo, y cuándo se añadió cada una.
+- **Analíticas:** valor facial (2 € por moneda) y potencial (los precios de Numista según el estado) a lo largo del tiempo, y cuándo se añadió cada una. El gráfico se amplía con TradingView Lightweight Charts™: regla, líneas, rectángulos, imán y medias móviles.
 - **Qué cuenta como una moneda:** cada usuario elige entre contar por diseño, o por diseño, año y ceca. Cambiarlo no pierde nada.
 - **Amigos:** cada uno crea su ID y lo pasa a quien quiera; con él se ve su colección siempre al día, sin poder tocarla, y la app dice qué repetidas os podéis cambiar. También se puede pasar en un archivo.
 
@@ -22,6 +22,7 @@ Los datos se guardan en el móvil. Solo si el usuario comparte, su nombre, sus m
 - `lib/items.dart`: la ficha de cada moneda y las versiones de la base de datos.
 - `lib/item_page.dart`: su pantalla.
 - `lib/stats.dart` y `lib/stats_page.dart`: las analíticas, cálculos y pantalla.
+- `chart-web/` y `lib/full_chart_page.dart`: el gráfico ampliado. Tras un cambio, `npm ci`, `npx jest` y `npm run build` en `chart-web/`; lo que genera en `assets/chart/` se guarda en Git.
 - `lib/store.dart`: lo que se guarda (SQLite, ajustes y fotos).
 - `lib/prices.dart`: los precios de Numista.
 - `lib/live.dart`: la colección compartida por ID. El documento se llama como el hash del ID y se cifra con una clave que sale de él, así que en Firebase no se puede leer. Reglas en `firestore.rules`, que se publican a mano en la consola; `python tools/check_rules.py` las comprueba en el proyecto real.

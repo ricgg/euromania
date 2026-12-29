@@ -182,12 +182,15 @@ void main() {
       }
       await tester.pumpWidget(MaterialApp(home: StatsPage(s, now: now, key: UniqueKey()))); await tester.pumpAndSettle();
       if (n == 0) { expect(find.textContaining('Añade monedas'), findsOneWidget); continue; }
-      for (final span in ['30 días', 'Todo', '12 meses']) { await tester.tap(find.text(span)); await tester.pumpAndSettle(); }
+      for (final span in n == 1 ? ['7D'] : ['1M', 'Máx', '1A']) { await tester.ensureVisible(find.text(span)); await tester.pumpAndSettle(); await tester.tap(find.text(span)); await tester.pumpAndSettle(); }
+      expect(find.byTooltip('Ampliar el gráfico'), findsOneWidget);
       expect(find.textContaining(' · ${n == 1 ? '1 moneda' : '$n monedas'}'), findsWidgets);
       final chart = find.byWidgetPredicate((w) => w is CustomPaint && w.size.height == 190);
       await tester.ensureVisible(chart); await tester.pumpAndSettle();
-      await tester.tapAt(tester.getTopLeft(chart) + const Offset(80, 60)); await tester.pumpAndSettle();
+      final finger = await tester.startGesture(tester.getTopLeft(chart) + const Offset(40, 60)); await tester.pump(const Duration(seconds: 1));
       if (n > 1) expect(find.textContaining('2026 · '), findsWidgets);
+      await finger.up(); await tester.pumpAndSettle();
+      expect(find.textContaining('15 jun 2027 · '), findsWidgets);
       await tester.scrollUntilVisible(find.textContaining('Son estimaciones'), 300, scrollable: find.byType(Scrollable).first);
     }
   });

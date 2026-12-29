@@ -176,6 +176,10 @@ class Store extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// What the collector drew on the full-screen chart, as the chart saves it.
+  String get drawings => _prefs.getString('chartDrawings') ?? '[]';
+  Future<void> setDrawings(String v) => _prefs.setString('chartDrawings', v);
+
   /// After how many days a price is stale. Up to the collector.
   int get refreshDays => _prefs.getInt('refreshDays') ?? 15;
   static const maxRefreshDays = 365;

@@ -1,3 +1,4 @@
+import 'package:euromania/full_chart_page.dart';
 import 'package:euromania/items.dart';
 import 'package:euromania/stats.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,8 +40,21 @@ void main() {
     int total(List<Bucket> l) => l.fold(0, (n, b) => n + b.count);
     final d = additions(items, Span.month, now), m = additions(items, Span.year, now), a = additions(items, Span.all, now);
     expect((d.length, total(d)), (30, 2)); expect((m.length, total(m), m.last.count), (12, 3, 2)); expect((a.length, total(a)), (6, 3));
+    expect([for (final s in [Span.week, Span.quarter, Span.half, Span.five]) additions(items, s, now).length], [7, 3, 6, 6]);
     final long = additions([item('0', DateTime(2020, 7)), ...items], Span.all, now);
     expect((long.first.unit, long.length, total(long)), (Unit.year, 8, 4));
+  });
+
+  test('only the ranges with history are offered, and one that shows it whole', () {
+    expect(spansFor(DateTime(2027, 3, 20), now), {Span.week});
+    expect(spansFor(DateTime(2027, 1, 4), now), {Span.week, Span.month, Span.quarter});
+    expect(spansFor(DateTime(2015), now), Span.values.toSet());
+  });
+
+  test('the full-screen chart gets a value a day at UTC midnight', () {
+    final input = chartInput(valueHistory(items, log, now), Span.month, title: 'x', drawings: '[]', dark: true), points = input['points']! as List;
+    expect(points.first, {'time': DateTime.utc(2027, 1, 4).millisecondsSinceEpoch ~/ 1000, 'value': 0.0, 'face': 0.0});
+    expect(points.every((p) => p['time'] % 86400 == 0), isTrue); expect((input['range'], input['theme']), ('1M', 'dark'));
   });
 
   test('axis steps are round', () {
