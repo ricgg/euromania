@@ -29,7 +29,7 @@ void main() {
       final db = await factory.openDatabase(path, options: OpenDatabaseOptions(version: dbVersion, onUpgrade: migrate));
       final items = [for (final r in await db.query('item', orderBy: 'piece, added')) Item.fromRow(r)];
       expect([for (final i in items) (i.piece, i.grade, i.photos.join())], [('a', 'BU', 'x.jpg'), ('a', 'BU', ''), ('a', 'BU', ''), ('b@D', '', '')]);
-      expect((await db.query('owned')).length, 3); expect((await db.query('friend')).length, 1); expect(await db.query('price'), isEmpty);
+      expect((await db.query('owned')).length, 3); expect((await db.query('friend')).single, containsPair('grades', '{}')); expect(await db.query('price'), isEmpty);
       await db.close(); await factory.deleteDatabase(path);
     });
   }

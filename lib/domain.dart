@@ -182,9 +182,9 @@ String mintName(String m) => switch (m) { 'A' => t('A Berlín', 'A Berlin'), 'D'
 String countryNameEn(String cc) => _countries[cc]?.$2 ?? cc;
 String flag(String cc) => String.fromCharCodes(cc.codeUnits.map((c) => 0x1F1E6 + c - 65));
 
-/// The file a collector sends to a friend: which pieces they have. No photos.
+/// What a friend gets to see, by file or by ID: which pieces and in what condition. No photos, and nothing of where they came from.
 class SharedCollection {
-  SharedCollection({required this.owner, required this.ownerId, required this.sentAt, required this.pieces});
+  SharedCollection({required this.owner, required this.ownerId, required this.sentAt, required this.pieces, this.grades = const {}});
   static const format = 'euromania-collection', maxBytes = 1000000;
   final String owner;
 
@@ -193,7 +193,10 @@ class SharedCollection {
   final int sentAt;
   final Map<String, int> pieces;
 
-  String encode() => jsonEncode({'format': format, 'version': 1, 'owner': owner, 'ownerId': ownerId, 'sentAt': sentAt, 'pieces': pieces});
+  /// The condition of each piece, one for each coin held that has it noted.
+  final Map<String, List<String>> grades;
+
+  String encode() => jsonEncode({'format': format, 'version': 1, 'owner': owner, 'ownerId': ownerId, 'sentAt': sentAt, 'pieces': pieces, if (grades.isNotEmpty) 'grades': grades});
 
   /// Null when the text is not one of our files. It comes from outside, so nothing in it is trusted.
   static SharedCollection? decode(String text) {
@@ -209,6 +212,8 @@ class SharedCollection {
         ownerId: id.length > 64 ? id.substring(0, 64) : id,
         sentAt: sent,
         pieces: {for (final e in pieces.entries) if (e.key is String && (e.key as String).length <= 100 && e.value is int && e.value > 0 && e.value < 1000) e.key as String: e.value as int},
+        grades: j['grades'] is! Map ? const {} : {for (final e in (j['grades'] as Map).entries) if (e.key is String && (e.key as String).length <= 100 && e.value is List)
+          e.key as String: [for (final g in (e.value as List).take(999)) if (const {'C', 'UNC', 'BU', 'PP'}.contains(g)) g as String]},
       );
     } on FormatException { return null; } on TypeError { return null; }
   }

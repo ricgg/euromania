@@ -40,9 +40,9 @@ const _friend = 'CREATE TABLE friend(id TEXT PRIMARY KEY, name TEXT NOT NULL, se
 const _price = 'CREATE TABLE price(piece TEXT PRIMARY KEY, typeId INTEGER NOT NULL, title TEXT NOT NULL, prices TEXT NOT NULL, at INTEGER NOT NULL)';
 const _item = 'CREATE TABLE item(id TEXT PRIMARY KEY, piece TEXT NOT NULL, added INTEGER NOT NULL, grade TEXT NOT NULL, how TEXT NOT NULL, giver TEXT NOT NULL, place TEXT NOT NULL, acquired TEXT NOT NULL, note TEXT NOT NULL, photos TEXT NOT NULL)';
 
-const dbVersion = 3;
+const dbVersion = 4;
 
-/// 1: a quantity for each piece ("owned"). 2: prices. 3: an item for each coin.
+/// 1: a quantity for each piece ("owned"). 2: prices. 3: an item for each coin. 4: friends by ID.
 Future<void> migrate(Database db, int from, int _) async {
   if (from < 1) { await db.execute(_owned); await db.execute(_friend); }
   if (from < 2) await db.execute(_price);
@@ -55,5 +55,9 @@ Future<void> migrate(Database db, int from, int _) async {
         await db.insert('item', Item('$piece#$i', piece, i, grade: r['grade'] as String, photos: [if (i == 0 && photo != null) photo]).toRow());
       }
     }
+  }
+  if (from < 4) {
+    await db.execute('ALTER TABLE friend ADD COLUMN code TEXT');
+    await db.execute("ALTER TABLE friend ADD COLUMN grades TEXT NOT NULL DEFAULT '{}'");
   }
 }

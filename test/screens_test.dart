@@ -16,6 +16,8 @@ class MemoryStore extends Store {
   @override
   String get name => '';
   @override
+  bool get unsent => false;
+  @override
   Future<void> setCountBy(CountBy v) async { countBy = v; slots = slotsOf(coins, v); notifyListeners(); }
   @override
   Future<void> write(Item i) async {}

@@ -11,9 +11,9 @@ App para coleccionistas de monedas de 2 €, para Android y iPhone. En español 
 - **Precios:** valor estimado por estado, de Numista, con la clave gratuita de cada uno (2.000 consultas al mes), y un enlace a las ventas cerradas en eBay.
 - **Mi colección:** por país o por año, cuántas te faltan y cuáles tienes repetidas. Cada moneda tiene su ficha: estado, ceca, fotos, cómo la conseguiste, de quién, cuándo, dónde y notas.
 - **Qué cuenta como una moneda:** cada usuario elige entre contar por diseño, o por diseño, año y ceca. Cambiarlo no pierde nada.
-- **Amigos:** se envía la colección en un archivo; el amigo la ve sin poder tocarla, y la app dice qué repetidas os podéis cambiar.
+- **Amigos:** cada uno crea su ID y lo pasa a quien quiera; con él se ve su colección siempre al día, sin poder tocarla, y la app dice qué repetidas os podéis cambiar. También se puede pasar en un archivo.
 
-Los datos se guardan solo en el móvil. Aún no hay cuentas ni colección compartida en vivo.
+Los datos se guardan en el móvil. Solo si el usuario comparte, su nombre, sus monedas y su estado se suben cifrados a Firebase; nunca las fotos, las notas ni la procedencia.
 
 ## Partes
 
@@ -22,6 +22,7 @@ Los datos se guardan solo en el móvil. Aún no hay cuentas ni colección compar
 - `lib/item_page.dart`: su pantalla.
 - `lib/store.dart`: lo que se guarda (SQLite, ajustes y fotos).
 - `lib/prices.dart`: los precios de Numista.
+- `lib/live.dart`: la colección compartida por ID. El documento se llama como el hash del ID y se cifra con una clave que sale de él, así que en Firebase no se puede leer. Reglas en `firestore.rules`, que se publican a mano en la consola; `python tools/check_rules.py` las comprueba en el proyecto real.
 - `lib/coin_art.dart`: la imagen de cada moneda, o su dibujo si no la hay.
 - `lib/screens.dart`: las pantallas.
 - `tools/build_catalogue.py`: genera `assets/catalogue.json`, que no se edita a mano.

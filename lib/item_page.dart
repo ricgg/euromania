@@ -109,7 +109,7 @@ class _ItemPageState extends State<ItemPage> {
         field(place, t('¿Dónde?', 'Where?'), (x, v) => x.copyWith(place: v)),
         field(note, t('Notas', 'Notes'), (x, v) => x.copyWith(note: v), lines: 3),
         const SizedBox(height: 12),
-        Text(t('Todo es opcional y se guarda solo, en este móvil. Al enviar tu colección a un amigo no se incluye nada de esta ficha.', 'Everything is optional and saves itself, on this phone. Sending your collection to a friend includes none of these details.'), style: Theme.of(context).textTheme.bodySmall),
+        Text(t('Todo es opcional y se guarda solo, en este móvil. Si compartes tu colección, tu amigo solo ve el estado: ni las fotos, ni de dónde vino, ni las notas.', 'Everything is optional and saves itself, on this phone. If you share your collection, your friend sees only the condition: not the photos, where it came from or the notes.'), style: Theme.of(context).textTheme.bodySmall),
       ])),
     );
   });

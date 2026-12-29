@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Only to ask Numista for prices. -->
+    <!-- To ask Numista for prices, and to share and follow collections. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="Euromania"

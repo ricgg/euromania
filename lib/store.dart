@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -13,13 +14,18 @@ import 'package:sqflite/sqflite.dart';
 import 'coin_art.dart';
 import 'domain.dart';
 import 'items.dart';
+import 'live.dart';
 import 'prices.dart';
 
 class Friend {
-  Friend(this.id, this.name, this.sentAt, this.pieces);
+  Friend(this.id, this.name, this.sentAt, this.pieces, {this.grades = const {}, this.code});
   final String id, name;
   final int sentAt;
   final Map<String, int> pieces;
+  final Map<String, List<String>> grades;
+
+  /// Their share ID, or null when it came as a file.
+  final String? code;
 }
 
 String newId() { final r = Random.secure(); return List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join(); }
@@ -58,6 +64,9 @@ class Store extends ChangeNotifier {
     await _loadFriends();
     slots = slotsOf(coins, countBy);
     _count();
+    _live = Live(http.Client(), readToken: () => _secrets.read(key: 'live'), writeToken: (v) => _secrets.write(key: 'live', value: v));
+    try { myId = ShareId.parse(await _secrets.read(key: 'shareId') ?? ''); } on PlatformException { myId = null; }
+    unawaited(refresh().catchError((_) => <String>[], test: (e) => e is LiveException));
   }
 
   void _count() {
@@ -70,15 +79,17 @@ class Store extends ChangeNotifier {
 
   Future<void> _loadFriends() async => friends = [
     for (final r in await _db.query('friend', orderBy: 'name COLLATE NOCASE'))
-      Friend(r['id'] as String, r['name'] as String, r['sentAt'] as int, Map<String, int>.from(jsonDecode(r['pieces'] as String))),
+      Friend(r['id'] as String, r['name'] as String, r['sentAt'] as int, Map<String, int>.from(jsonDecode(r['pieces'] as String)), code: r['code'] as String?,
+        grades: {for (final e in (jsonDecode(r['grades'] as String) as Map).entries) e.key as String: List<String>.from(e.value)}),
   ];
 
   Future<void> setCountBy(CountBy v) async { await _prefs.setString('countBy', v.name); slots = slotsOf(coins, v); notifyListeners(); }
-  Future<void> setName(String v) async { await _prefs.setString('name', v.trim()); notifyListeners(); }
+  Future<void> setName(String v) async { await _prefs.setString('name', v.trim()); _changed(); notifyListeners(); }
 
   /// Every change of an item passes through here.
   Future<void> save(Item i) async {
     items[i.id] = i;
+    _changed();
     _count();
     await write(i);
   }
@@ -95,6 +106,7 @@ class Store extends ChangeNotifier {
   Future<void> deleteItem(String id) async {
     final i = items.remove(id);
     if (i == null) return;
+    _changed();
     _count();
     await erase(i);
   }
@@ -122,9 +134,7 @@ class Store extends ChangeNotifier {
   Future<void> _deletePhoto(String file) async { final f = photo(file); if (await f.exists()) await f.delete(); }
 
   Future<File> exportFile() async {
-    var id = _prefs.getString('ownerId');
-    if (id == null) await _prefs.setString('ownerId', id = newId());
-    final c = SharedCollection(owner: name, ownerId: id, sentAt: DateTime.now().millisecondsSinceEpoch, pieces: owned);
+    final c = _mine(await _ownerId());
     return File('${(await getTemporaryDirectory()).path}/euromania.json').writeAsString(c.encode());
   }
 
@@ -133,8 +143,7 @@ class Store extends ChangeNotifier {
     if (bytes.length > SharedCollection.maxBytes) return null;
     final c = SharedCollection.decode(utf8.decode(bytes, allowMalformed: true));
     if (c == null) return null;
-    await _db.insert('friend', {'id': c.ownerId, 'name': c.owner, 'sentAt': c.sentAt, 'pieces': jsonEncode(c.pieces)}, conflictAlgorithm: ConflictAlgorithm.replace);
-    await _loadFriends(); notifyListeners();
+    await _saveFriend(c.ownerId, c);
     return c.owner;
   }
 
@@ -173,6 +182,97 @@ class Store extends ChangeNotifier {
       if (each == null) { without++; } else { total += each; }
     }
     return (total: total, without: without);
+  }
+
+  Future<void> _saveFriend(String id, SharedCollection c, {String? code}) async {
+    await _db.insert('friend', {'id': id, 'name': c.owner, 'sentAt': c.sentAt, 'pieces': jsonEncode(c.pieces), 'grades': jsonEncode(c.grades), 'code': code}, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _loadFriends();
+    notifyListeners();
+  }
+
+  // Sharing live. Off until the collector turns it on; from then on every change is sent a moment later.
+
+  Live? _live;
+  Timer? _sending;
+  bool _busy = false;
+
+  /// My ID while I share, or null.
+  ShareId? myId;
+
+  /// Changes not sent yet, because there is no connection or they are about to go.
+  bool get unsent => myId != null && (_prefs.getBool('unsent') ?? false);
+
+  SharedCollection _mine(String ownerId) {
+    final grades = <String, List<String>>{};
+    for (final i in items.values) { if (i.grade.isNotEmpty) (grades[i.piece] ??= []).add(i.grade); }
+    return SharedCollection(owner: name, ownerId: ownerId, sentAt: DateTime.now().millisecondsSinceEpoch, pieces: owned, grades: grades);
+  }
+
+  Future<String> _ownerId() async {
+    var id = _prefs.getString('ownerId');
+    if (id == null) await _prefs.setString('ownerId', id = newId());
+    return id;
+  }
+
+  /// Throws [LiveException] when it cannot be turned on, and then nothing is left shared.
+  Future<void> startSharing() async {
+    final id = ShareId.random();
+    try { await _live!.publish(id, _mine(await _ownerId()), first: true); }
+    on LostUserException { await _secrets.delete(key: 'live'); await _live!.publish(id, _mine(await _ownerId()), first: true); }
+    await _secrets.write(key: 'shareId', value: '$id');
+    await _prefs.setBool('unsent', false);
+    myId = id;
+    notifyListeners();
+  }
+
+  /// Takes the collection down; the ID stops working for good. False when this phone may no longer delete it.
+  Future<bool> stopSharing() async {
+    _sending?.cancel();
+    var deleted = true;
+    try { await _live!.remove(myId!); } on LostUserException { deleted = false; }
+    await _secrets.delete(key: 'shareId');
+    myId = null;
+    notifyListeners();
+    return deleted;
+  }
+
+  void _changed() {
+    if (myId == null) return;
+    unawaited(_prefs.setBool('unsent', true));
+    _sending?.cancel();
+    _sending = Timer(const Duration(seconds: 3), send);
+  }
+
+  Future<void> send() async {
+    if (myId == null || _busy) return;
+    _busy = true;
+    try {
+      final sent = _mine(await _ownerId());
+      await _live!.publish(myId!, sent);
+      // Something may have changed while it was on its way.
+      if (sent.encode() == SharedCollection(owner: name, ownerId: sent.ownerId, sentAt: sent.sentAt, pieces: owned, grades: _mine(sent.ownerId).grades).encode()) await _prefs.setBool('unsent', false);
+      notifyListeners();
+    } on LiveException { notifyListeners(); } finally { _busy = false; }
+  }
+
+  /// The friend's name, or null when nobody shares with that ID.
+  Future<String?> follow(ShareId id) async {
+    final c = await _live!.fetch(id);
+    if (c == null) return null;
+    // Not by the owner inside: that is only what the sender says.
+    await _saveFriend(await id.name(), c, code: '$id');
+    return c.owner;
+  }
+
+  /// Brings the friends followed by ID up to date. Returns the names of those who no longer share; their last copy stays.
+  Future<List<String>> refresh() async {
+    if (unsent) await send();
+    final gone = <String>[];
+    for (final f in [...friends]) {
+      final id = f.code == null ? null : ShareId.parse(f.code!);
+      if (id != null && await follow(id) == null) gone.add(f.name);
+    }
+    return gone;
   }
 
   Future<void> deleteFriend(String id) async { await _db.delete('friend', where: 'id = ?', whereArgs: [id]); await _loadFriends(); notifyListeners(); }

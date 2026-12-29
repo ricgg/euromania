@@ -1,4 +1,5 @@
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
@@ -7,6 +8,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'coin_art.dart';
 import 'domain.dart';
 import 'item_page.dart';
+import 'items.dart';
+import 'live.dart';
 import 'prices.dart';
 import 'store.dart';
 
@@ -340,6 +343,7 @@ class DetailPage extends StatelessWidget {
       Row(children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(p.mint.isEmpty ? '${p.coin.year}' : '${p.coin.year} · ${t('Ceca', 'Mint')} ${p.mint}', style: const TextStyle(fontWeight: FontWeight.w600)),
+          if (friend?.grades[p.key] case final g? when g.isNotEmpty) Text([for (final x in g) grades[x] ?? x].join(', '), style: Theme.of(context).textTheme.bodySmall),
           if (slot.pieces.length > 1 && p.mintage != null) Text(t('${number(p.mintage!)} piezas', '${number(p.mintage!)} coins'), style: Theme.of(context).textTheme.bodySmall),
         ])),
         if (friend != null) Text(theirs == 0 ? t('Le falta', 'Missing') : '×$theirs', style: const TextStyle(fontWeight: FontWeight.bold))
@@ -446,19 +450,83 @@ class _FriendsViewState extends State<FriendsView> {
     if (yes == true) await s.deleteFriend(f.id);
   }
 
+  bool busy = false;
+
+  /// Runs something that needs the network, one at a time, and says so when there is none.
+  Future<void> online(Future<void> Function() body) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try { await body(); } on LiveException { say(t('No se ha podido conectar. Inténtalo otra vez.', 'Could not connect. Try again.')); } finally { if (mounted) setState(() => busy = false); }
+  }
+
+  Future<bool> ask(String title, String text, String yes) async => await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text(title), content: Text(text), actions: [
+    TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('Cancelar', 'Cancel'))), TextButton(onPressed: () => Navigator.pop(c, true), child: Text(yes))])) ?? false;
+
+  Future<void> start() async {
+    if (await ask(t('¿Compartir tu colección?', 'Share your collection?'), t(
+      'Se subirán tu nombre, las monedas que tienes y su estado, cifrados con tu ID. Las verá cualquiera que tenga ese ID. No se suben tus fotos, tus notas ni de dónde vino cada moneda.',
+      'Your name, the coins you have and their condition are uploaded, encrypted with your ID. Anyone with that ID can see them. Your photos, your notes and where each coin came from are not uploaded.'), t('Compartir', 'Share'))) { await online(s.startSharing); }
+  }
+
+  Future<void> stop() async {
+    if (await ask(t('¿Dejar de compartir?', 'Stop sharing?'), t('Tu colección se borra de internet y este ID deja de funcionar para siempre. Tus amigos conservan la última copia que vieron.',
+      'Your collection is deleted from the internet and this ID stops working for good. Your friends keep the last copy they saw.'), t('Dejar de compartir', 'Stop sharing'))) {
+      await online(() async {
+        if (!await s.stopSharing()) say(t('Este móvil ya no puede borrar la copia de internet. No se actualizará más, pero quien tenga el ID aún puede verla.', 'This phone can no longer delete the copy online. It will not be updated, but whoever has the ID can still see it.'));
+      });
+    }
+  }
+
+  Future<void> add() async {
+    final field = TextEditingController();
+    final text = await showDialog<String>(context: context, builder: (c) => AlertDialog(title: Text(t('ID de tu amigo', "Your friend's ID")),
+      content: TextField(controller: field, autofocus: true, autocorrect: false, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(hintText: 'XXXXX-XXXXX-XXXXX-XXXXX')),
+      actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text(t('Cancelar', 'Cancel'))), TextButton(onPressed: () => Navigator.pop(c, field.text), child: Text(t('Añadir', 'Add')))]));
+    if (text == null) return;
+    final id = ShareId.parse(text);
+    if (id == null) return say(t('Ese ID no está completo o tiene algún error', 'That ID is incomplete or mistyped'));
+    if ('$id' == '${s.myId}') return say(t('Ese es tu propio ID', 'That is your own ID'));
+    await online(() async {
+      final who = await s.follow(id);
+      say(who == null ? t('Nadie comparte una colección con ese ID', 'Nobody is sharing a collection with that ID') : t('Ya sigues la colección de $who', "You now follow $who's collection"));
+    });
+  }
+
+  Future<void> refresh() => online(() async {
+    final gone = await s.refresh();
+    if (gone.isNotEmpty) say(t('Ya no comparte: ${gone.join(', ')}. Ves su última copia.', 'No longer sharing: ${gone.join(', ')}. You see their last copy.'));
+  });
+
   @override
-  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
+  Widget build(BuildContext context) => RefreshIndicator(onRefresh: refresh, child: ListView(padding: const EdgeInsets.all(16), physics: const AlwaysScrollableScrollPhysics(), children: [
+    if (busy) const LinearProgressIndicator(),
     _title(context, t('Compartir mi colección', 'Share my collection')), const SizedBox(height: 12),
     TextField(controller: name, maxLength: 40, onChanged: s.setName, decoration: InputDecoration(border: const OutlineInputBorder(), counterText: '', labelText: t('Tu nombre, como lo verá tu amigo', 'Your name, as your friend will see it'))),
     const SizedBox(height: 12),
-    FilledButton.icon(onPressed: s.name.isEmpty ? null : send, icon: const Icon(Icons.share), label: Text(t('Enviar a un amigo', 'Send to a friend'))),
-    const SizedBox(height: 8),
-    Text(t('Se envía un archivo con las monedas que tienes hoy. Tu amigo lo guarda y lo abre desde aquí. Si tu colección cambia, envíaselo otra vez.', 'This sends a file with the coins you have today. Your friend saves it and opens it from here. If your collection changes, send it again.'), style: Theme.of(context).textTheme.bodySmall),
+    if (s.myId == null) ...[
+      FilledButton.icon(onPressed: s.name.isEmpty || busy ? null : start, icon: const Icon(Icons.share), label: Text(t('Crear mi ID para compartir', 'Create my ID to share'))),
+      const SizedBox(height: 8),
+      Text(t('Quien tenga tu ID verá siempre tu colección al día, sin poder cambiarla.', 'Whoever has your ID always sees your collection up to date, and cannot change it.'), style: Theme.of(context).textTheme.bodySmall),
+    ] else _Box(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+      Text(t('Mi ID', 'My ID')),
+      SelectableText('${s.myId}', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+      Text(s.unsent ? t('Hay cambios sin subir: se enviarán en cuanto haya conexión.', 'Some changes are not uploaded yet: they go as soon as there is a connection.') : t('Tus amigos ven tu colección al día.', 'Your friends see your collection up to date.'), style: Theme.of(context).textTheme.bodySmall),
+      Wrap(spacing: 8, children: [
+        FilledButton.icon(onPressed: () => SharePlus.instance.share(ShareParams(text: t('Mira mi colección de monedas de 2 € en Euromania. Mi ID: ${s.myId}', 'See my 2 euro coin collection in Euromania. My ID: ${s.myId}'), sharePositionOrigin: const Rect.fromLTWH(0, 0, 200, 200))), icon: const Icon(Icons.share), label: Text(t('Enviar mi ID', 'Send my ID'))),
+        TextButton.icon(onPressed: () async { await Clipboard.setData(ClipboardData(text: '${s.myId}')); say(t('ID copiado', 'ID copied')); }, icon: const Icon(Icons.copy), label: Text(t('Copiar', 'Copy'))),
+        TextButton(onPressed: busy ? null : stop, child: Text(t('Dejar de compartir', 'Stop sharing'))),
+      ]),
+    ])),
     const Divider(height: 32),
-    Row(children: [Expanded(child: _title(context, t('Colecciones de amigos', "Friends' collections"))), TextButton(onPressed: receive, child: Text(t('Abrir archivo', 'Open file')))]),
-    if (s.friends.isEmpty) Text(t('Aquí verás las colecciones que te envíen.', 'Collections sent to you appear here.')),
+    _title(context, t('Colecciones de amigos', "Friends' collections")), const SizedBox(height: 8),
+    FilledButton.tonalIcon(onPressed: busy ? null : add, icon: const Icon(Icons.person_add), label: Text(t('Añadir amigo por su ID', 'Add a friend by ID'))),
+    const SizedBox(height: 8),
+    Text(s.friends.isEmpty ? t('Pide a tu amigo su ID y verás aquí sus monedas.', "Ask your friend for their ID and you'll see their coins here.") : t('Desliza hacia abajo para actualizar.', 'Pull down to refresh.'), style: Theme.of(context).textTheme.bodySmall),
     for (final f in s.friends) Padding(padding: const EdgeInsets.only(top: 8), child: _friend(f)),
-  ]);
+    const Divider(height: 32),
+    Text(t('Sin conexión también puedes pasar la colección de hoy en un archivo.', 'Without a connection you can also pass today\'s collection as a file.'), style: Theme.of(context).textTheme.bodySmall),
+    Wrap(spacing: 8, children: [TextButton(onPressed: s.name.isEmpty ? null : send, child: Text(t('Enviar archivo', 'Send a file'))), TextButton(onPressed: receive, child: Text(t('Abrir archivo', 'Open a file')))]),
+  ]));
 
   Widget _friend(Friend f) {
     final p = Progress.of(s.slots, f.pieces), small = Theme.of(context).textTheme.bodySmall;
@@ -470,7 +538,7 @@ class _FriendsViewState extends State<FriendsView> {
       onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => FriendPage(s, f))),
       child: Row(children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(f.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(f.code == null ? '${f.name} · ${t('archivo', 'file')}' : f.name, style: const TextStyle(fontWeight: FontWeight.bold)),
           Text('${t('Tiene ${number(p.have)} de ${number(p.total)}', 'Has ${number(p.have)} of ${number(p.total)}')} · $date', style: small),
           Text(t('Puedes darle $give repetidas; te puede dar $get', 'You can give $give spares; they can give you $get'), style: small),
         ])),
