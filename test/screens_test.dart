@@ -188,6 +188,29 @@ void main() {
     }
   });
 
+  testWidgets('from the analytics to the coins that lack something, until none does', (tester) async {
+    for (final scale in [1.6, 1.0]) {
+      final s = await pump(tester, scale: scale), p = piecesOf(s.coins).where((x) => x.coin.commemorative && x.mint.isEmpty).toList();
+      final price = Price(1, 'x', {'unc': 9}, DateTime.now()), at = DateTime.now().millisecondsSinceEpoch;
+      s.items = {'full': Item('full', p[0].key, at, grade: 'UNC'), 'noGrade': Item('noGrade', p[1].key, at), 'noPrice': Item('noPrice', p[2].key, at, grade: 'UNC'), 'proof': Item('proof', p[3].key, at, grade: 'PP')};
+      s.prices = {p[0].key: price, p[1].key: price, p[3].key: price};
+      await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: StatsPage(s))); await tester.pumpAndSettle();
+      final notice = find.text('3 monedas sin precio o sin estado');
+      await tester.scrollUntilVisible(notice, 100, scrollable: find.byType(Scrollable).first); await tester.ensureVisible(notice); await tester.pumpAndSettle();
+      await tester.tap(notice); await tester.pumpAndSettle();
+      expect(find.text('Todas (3)'), findsOneWidget);
+      await tester.tap(find.text('Sin precio (1)')); await tester.pumpAndSettle();
+      expect(find.text('Pedir precio'), findsOneWidget); expect(find.text('Poner estado'), findsNothing);
+      await tester.tap(find.text('Sin estado (1)')); await tester.pumpAndSettle();
+      await tester.tap(find.text('Poner estado')); await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Sin circular')); await tester.pumpAndSettle(); await tester.tap(find.text('Sin circular')); await tester.pumpAndSettle();
+      await tester.pageBack(); await tester.pumpAndSettle();
+      expect(find.text('Todas (2)'), findsOneWidget);
+      s.items.removeWhere((k, _) => k == 'noPrice' || k == 'proof'); await s.save(s.items['full']!); await tester.pumpAndSettle();
+      expect(find.textContaining('¡Todo listo!'), findsOneWidget);
+    }
+  });
+
   testWidgets('one button clears every filter', (tester) async {
     await pump(tester);
     Future<void> press(Finder f) async { await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'coin_art.dart';
 import 'domain.dart';
+import 'gaps_page.dart';
 import 'item_page.dart';
 import 'items.dart';
 import 'stats.dart';
@@ -65,8 +66,11 @@ class _StatsPageState extends State<StatsPage> {
           Expanded(child: tile(t('Valor facial', 'Face value'), euros(last.facial), t('${_coins(last.coins)} × 2 €', '${_coins(last.coins)} × €2'), ink.facial)),
           Expanded(child: tile(t('Valor potencial', 'Potential value'), euros(last.potential), gain < 0.005 ? t('Igual que el facial', 'Same as face value') : '+${euros(gain)} (+${number((gain / last.facial * 100).round())} %)', ink.potential)),
         ])),
-        if (without > 0) Padding(padding: const EdgeInsets.only(top: 8), child: Text(
-          t('${_coins(without)} sin precio o sin estado: ${without == 1 ? 'cuenta' : 'cuentan'} por sus 2 €.', '${_coins(without)} without a price or condition: counted as €2 each.'), style: text.bodySmall)),
+        if (without > 0) Padding(padding: const EdgeInsets.only(top: 8), child: Material(color: Theme.of(context).colorScheme.secondaryContainer, borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias, child: ListTile(
+          leading: const Icon(Icons.edit_note), trailing: const Icon(Icons.chevron_right),
+          title: Text(t('${_coins(without)} sin precio o sin estado', '${_coins(without)} without a price or condition')),
+          subtitle: Text(t('${without == 1 ? 'Cuenta' : 'Cuentan'} por sus 2 €. Toca para ${without == 1 ? 'completarla' : 'completarlas'}.', 'Counted as €2 each. Tap to complete.')),
+          onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GapsPage(s)))))),
         const SizedBox(height: 16),
         Wrap(spacing: 8, children: [for (final (v, name) in [(Span.month, t('30 días', '30 days')), (Span.year, t('12 meses', '12 months')), (Span.all, t('Todo', 'All'))])
           ChoiceChip(label: Text(name), selected: span == v, showCheckmark: false, onSelected: (_) => setState(() => span = v))]),

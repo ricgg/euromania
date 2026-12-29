@@ -13,6 +13,16 @@ typedef PriceLog = Map<String, List<(DateTime, Map<String, double>)>>;
 /// Without a price or a condition to go by, those 2 euros.
 double potentialOf(Map<String, double>? byGrade, String grade) => max(face, byGrade == null ? face : Price.worthOf(byGrade, grade) ?? face);
 
+/// Why a coin counts only as its 2 euros.
+enum Gap { price, grade, unpriced }
+
+/// Empty when its potential value is known. [Gap.unpriced]: it has both, but Numista gives no figure for that condition, as for a proof.
+Set<Gap> gapsOf(Item i, Price? price) => {
+  if (price == null) Gap.price,
+  if (i.grade.isEmpty) Gap.grade,
+  if (price != null && i.grade.isNotEmpty && price.worth(i.grade) == null) Gap.unpriced,
+};
+
 /// Coins from before the app noted the date have a small number in its place.
 bool isDated(Item i) => i.added > 1000000000000;
 DateTime addedOn(Item i) => DateTime.fromMillisecondsSinceEpoch(i.added);
