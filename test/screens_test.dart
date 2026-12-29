@@ -415,4 +415,15 @@ void main() {
     await tester.tap(find.text('Por diseño')); await tester.pumpAndSettle();
     expect(s.slots.length, lessThan(before)); expect(Progress.of(s.slots, s.owned).have, 1);
   });
+
+  testWidgets('the rarity chip ends where the other facts do', (tester) async {
+    tester.view..physicalSize = const Size(360, 740)..devicePixelRatio = 1; addTearDown(tester.view.reset); languageForTests = 'es';
+    final s = MemoryStore(CountBy.yearAndMint);
+    final slot = s.slots.firstWhere((x) => x.coin.id.startsWith('c-2007-mc'));
+    await tester.pumpWidget(MaterialApp(home: DetailPage(s, slot, null))); await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byType(RarityChip), 100, scrollable: find.byType(Scrollable).first); await tester.pumpAndSettle();
+    expect(tester.getTopRight(find.byType(RarityChip)).dx, closeTo(tester.getTopRight(find.text('20.000')).dx, 0.5));
+    await tester.tap(find.byType(RarityChip)); await tester.pumpAndSettle();
+    expect(find.byType(RarityChip), findsNWidgets(6));
+  });
 }

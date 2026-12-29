@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -7,8 +8,34 @@ import 'domain.dart';
 
 /// The coin pictures in this build (see tools/fetch_pictures.py). A coin without one gets our drawing.
 Set<String> pictures = {};
-String _asset(Coin c) => 'assets/coins/${c.picture}.webp';
-bool hasPicture(Coin c) => pictures.contains(_asset(c));
+
+/// Those kept on the phone, by file name. The versions on GitHub come without pictures, whose rights are not cleared,
+/// so a build that has them leaves a copy here and the updates after it go on showing them.
+Map<String, File> keptPictures = {};
+
+String _name(Coin c) => '${c.picture}.webp';
+String _asset(Coin c) => 'assets/coins/${_name(c)}';
+bool hasPicture(Coin c) => pictures.contains(_asset(c)) || keptPictures.containsKey(_name(c));
+
+/// Finds the kept pictures and, in the background, keeps those of this build that are missing or have changed.
+Future<void> keepPictures(Directory folder, AssetBundle bundle) async {
+  await folder.create(recursive: true);
+  keptPictures = {await for (final f in folder.list()) if (f is File && f.path.endsWith('.webp')) f.uri.pathSegments.last: f};
+  unawaited(copyPictures(folder, bundle));
+}
+
+Future<void> copyPictures(Directory folder, AssetBundle bundle) async {
+  for (final a in pictures) {
+    final name = a.split('/').last, to = File('${folder.path}/$name');
+    try {
+      final data = await bundle.load(a);
+      if (await to.exists() && await to.length() == data.lengthInBytes) continue;
+      // Whole or not at all, should the app be closed half way.
+      final part = await File('${to.path}.part').writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
+      keptPictures[name] = await part.rename(to.path);
+    } on FileSystemException { return; }
+  }
+}
 
 // Our own drawing, for when there is no picture: the same silver ring, gold core and engraving, with an emblem for its subject.
 // It does not copy the national sides, whose designs belong to each issuing country.
@@ -25,7 +52,8 @@ class CoinArt extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AspectRatio(
     aspectRatio: 1,
-    child: hasPicture(coin) ? Image.asset(_asset(coin), filterQuality: FilterQuality.medium, gaplessPlayback: true)
+    child: pictures.contains(_asset(coin)) ? Image.asset(_asset(coin), filterQuality: FilterQuality.medium, gaplessPlayback: true)
+      : keptPictures[_name(coin)] != null ? Image.file(keptPictures[_name(coin)]!, filterQuality: FilterQuality.medium, gaplessPlayback: true)
       : RepaintBoundary(child: CustomPaint(painter: _CoinPainter(coin, year ?? '${coin.year}'))),
   );
 }

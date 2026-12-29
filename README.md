@@ -41,6 +41,16 @@ Los datos se guardan en el móvil. Solo si el usuario comparte, su nombre, sus m
 - **Antes de Google Play o App Store:** conseguir los permisos, o dejar solo las imágenes de los países que lo autoricen. Los contactos están en el [documento de la Comisión Europea](https://economy-finance.ec.europa.eu/euro/euro-coins-and-notes/copyright-and-reproduction-rules-euro-coins-and-notes_en).
 - **Numista:** solo para los precios. Guardarlos en el móvil vale únicamente mientras la app sea personal. **Antes de publicarla** hay que dejar de guardarlos y poner la clave en un servidor ([condiciones](https://en.numista.com/api/license.php)).
 
+## Actualizaciones
+
+La app mira al abrirse si hay una versión más nueva en [Releases](https://github.com/ricgg/euromania/releases) y ofrece descargarla e instalarla. Solo acepta el archivo de este proyecto, comprobado con su huella SHA-256, y Android solo lo instala si lleva la misma firma.
+
+Para publicar una: subir los dos números de `version` en `pubspec.yaml`, hacer commit y push, y ejecutar `tools/release.sh "Qué hay de nuevo"`.
+
+- **Las versiones publicadas van sin las fotos de las monedas.** Un móvil que ya las tenía las conserva; en uno nuevo salen los dibujos.
+- **No hay que perder la clave de firma** (`~/.android/debug.keystore`): sin ella no se puede actualizar la app sin desinstalarla.
+- **Google Play no permite** que una app se actualice así: en su versión hay que quitar `REQUEST_INSTALL_PACKAGES` y `lib/update.dart`.
+
 ## Compilar
 
 Hace falta Flutter, JDK 21 y el SDK de Android 36. La versión de iPhone solo se compila en un Mac.

@@ -76,6 +76,9 @@ class Store extends ChangeNotifier {
     coins = await compute(parseCatalogue, await rootBundle.loadString('assets/catalogue.json', cache: false));
     europe = Europe.parse(await rootBundle.loadString('assets/europe.json', cache: false));
     pictures = {for (final a in (await AssetManifest.loadFromAssetBundle(rootBundle)).listAssets()) if (a.startsWith('assets/coins/') && a.endsWith('.webp')) a};
+    // Out of Android's backup, which is limited to 25 MB and is for the collection.
+    final support = await getApplicationSupportDirectory();
+    await keepPictures(Directory(Platform.isAndroid ? '${support.parent.path}/no_backup/coins' : '${support.path}/coins'), rootBundle);
     items = {for (final r in await _db.query('item', orderBy: 'added')) r['id'] as String: Item.fromRow(r)};
     for (final i in [...items.values]) { if (i.number == 0) { final n = i.copyWith(number: takeNumber(i.piece)); items[i.id] = n; await write(n); } }
     prices = {for (final r in await _db.query('price')) r['piece'] as String: Price(r['typeId'] as int, r['title'] as String,

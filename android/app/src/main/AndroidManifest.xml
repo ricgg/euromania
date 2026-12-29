@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- To ask Numista for prices, and to share and follow collections. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- To update itself from GitHub. Google Play does not allow it: take it out of the version for the shop. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <application
         android:label="Euromania"
         android:name="${applicationName}"

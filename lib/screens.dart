@@ -18,6 +18,7 @@ import 'stats.dart';
 import 'stats_page.dart';
 import 'store.dart';
 import 'style.dart';
+import 'update.dart';
 
 const _green = Color(0xFF1F7A4D);
 
@@ -44,12 +45,23 @@ String showName(Show s, {bool friend = false}) => switch (s) { Show.all => t('To
 String daysOf(int n) => n == 1 ? t('1 día', '1 day') : t('$n días', '$n days');
 String agoOf(int n) => n <= 0 ? t('hoy', 'today') : t('hace ${daysOf(n)}', '${daysOf(n)} ago');
 
+/// Each dark enough for white to be read on it.
 Color rarityColor(Rarity r) => switch (r) {
-  Rarity.veryRare => const Color(0xFF7B3FA0), Rarity.rare => const Color(0xFFC0392B), Rarity.scarce => const Color(0xFFD9822B),
-  Rarity.uncommon => const Color(0xFF2E7DB5), Rarity.common => const Color(0xFF7A8594),
+  Rarity.veryRare => const Color(0xFF7B3FA0), Rarity.rare => const Color(0xFFC0392B), Rarity.scarce => const Color(0xFFB45309),
+  Rarity.uncommon => const Color(0xFF1F6FA8), Rarity.common => const Color(0xFF5B6777),
 };
 
 Widget _dot(Rarity r) => Container(width: 10, height: 10, decoration: BoxDecoration(color: rarityColor(r), shape: BoxShape.circle));
+
+/// The class of a coin, to be seen at a glance.
+class RarityChip extends StatelessWidget {
+  const RarityChip(this.rarity, {super.key});
+  final Rarity rarity;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6), decoration: ShapeDecoration(color: rarityColor(rarity), shape: const StadiumBorder()),
+    child: Text(rarityName(rarity), style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w700, height: 1.25)));
+}
 
 /// What each class means, with [current] marked.
 Future<void> showRarityInfo(BuildContext context, [Rarity? current]) => showModalBottomSheet<void>(
@@ -60,7 +72,7 @@ Future<void> showRarityInfo(BuildContext context, [Rarity? current]) => showModa
     for (final r in Rarity.values) Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: r == current ? Theme.of(c).colorScheme.primaryContainer : null, borderRadius: BorderRadius.circular(12)),
-      child: Row(spacing: 12, children: [_dot(r), Expanded(child: Text(rarityName(r), style: const TextStyle(fontWeight: FontWeight.bold))), Expanded(flex: 2, child: Text(rarityRange(r), textAlign: TextAlign.end))])),
+      child: Row(spacing: 12, children: [Expanded(child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: RarityChip(r))), Expanded(child: Text(rarityRange(r), textAlign: TextAlign.end))])),
     const SizedBox(height: 8),
     Text(t('Es una clasificación de Euromania, no oficial. Una tirada baja no siempre significa un precio alto: también cuentan el estado y cuánta gente la busca. En las conmemorativas alemanas se usa el total de las cinco cecas.',
       "This is Euromania's own scale, not an official one. A low mintage does not always mean a high price: condition and demand count too. German commemoratives use the total of the five mints."), style: Theme.of(c).textTheme.bodySmall),
@@ -104,9 +116,12 @@ class _HomeState extends State<Home> {
       child: Scaffold(
         // The page goes on under the bar, which is glass; the lists leave room for it at their end.
         extendBody: true,
-        body: SafeArea(bottom: false, child: NotificationListener<ScrollUpdateNotification>(onNotification: _scrolled, child: ListenableBuilder(listenable: s, builder: (_, _) => IndexedStack(index: tab, children: [
-          Explorer(s, filters, key: ValueKey(visit)), CollectionView(s, go), FriendsView(s), SettingsView(s),
-        ])))),
+        body: SafeArea(bottom: false, child: NotificationListener<ScrollUpdateNotification>(onNotification: _scrolled, child: Column(children: [
+          UpdateBanner(updates),
+          Expanded(child: ListenableBuilder(listenable: s, builder: (_, _) => IndexedStack(index: tab, children: [
+            Explorer(s, filters, key: ValueKey(visit)), CollectionView(s, go), FriendsView(s), SettingsView(s),
+          ]))),
+        ]))),
         bottomNavigationBar: NavPill(index: tab, compact: pill.compact, onTap: open, items: [
           (Icons.search_rounded, t('Explorar', 'Explore')), (Icons.collections_bookmark_outlined, t('Mi colección', 'Collection')), (Icons.group_outlined, t('Amigos', 'Friends')), (Icons.settings_outlined, t('Ajustes', 'Settings')),
         ]),
@@ -432,9 +447,12 @@ class DetailPage extends StatelessWidget {
           if (c.issued != null) fact(t('Emisión', 'Issued'), c.issued!),
           if (slot.years.length == 1) ...[
             fact(five ? t('Tirada (5 cecas)', 'Mintage (5 mints)') : t('Tirada', 'Mintage'), mintage != null ? number(mintage) + (c.setsOnly ? t(', solo en carteras', ', sets only') : '') : c.setsOnly ? t('Solo en carteras', 'Sets only') : t('Sin dato', 'Unknown')),
-            if (rarity(mintage) case final r?) InkWell(onTap: () => showRarityInfo(context, r), child: Padding(padding: const EdgeInsets.symmetric(vertical: 9), child: Row(spacing: 6, children: [
-              Flexible(child: Text(t('Rareza por tirada', 'Rarity by mintage'), style: text.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant))), Icon(Icons.info_outline_rounded, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant, semanticLabel: t('Qué significa', 'What it means')),
-              Expanded(child: Text(rarityName(r), textAlign: TextAlign.end, style: text.titleSmall)), _dot(r),
+            if (rarity(mintage) case final r?) InkWell(onTap: () => showRarityInfo(context, r), child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(spacing: 12, children: [
+              Expanded(child: Row(spacing: 6, children: [
+                Flexible(child: Text(t('Rareza por tirada', 'Rarity by mintage'), style: text.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant))),
+                Icon(Icons.info_outline_rounded, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant, semanticLabel: t('Qué significa', 'What it means')),
+              ])),
+              Expanded(child: Align(alignment: Alignment.centerRight, heightFactor: 1, child: RarityChip(r))),
             ]))),
           ] else fact(t('Años con este diseño', 'Years of this design'), '${slot.years.length}'),
           if (mints.isNotEmpty) fact(mints.length == 1 ? t('Ceca', 'Mint') : t('Cecas', 'Mints'), mints.map(mintName).join(', ')),
@@ -835,6 +853,7 @@ class SettingsView extends StatelessWidget {
     if (store.numistaKey.isNotEmpty) ..._update(context),
     ])),
     const SizedBox(height: gapL),
+    UpdateSettings(updates),
     SectionTitle(t('Datos e imágenes', 'Data and pictures')),
     Text(t(
       'Conmemorativas: Banco Central Europeo, que ofrece esta información gratis en ecb.europa.eu. Algunos títulos en español son traducción nuestra.\n\nMonedas corrientes: tiradas de Wikipedia (CC BY-SA 4.0). En varios países faltan los años más recientes.\n\nImágenes: Banco Central Europeo, recortadas y con el tono igualado. El diseño de cada cara nacional es de su país emisor. Donde falta la imagen hay una ilustración propia. El gráfico ampliado usa TradingView Lightweight Charts™, © 2025 TradingView, Inc. (tradingview.com). Euromania no tiene relación con el BCE ni con ningún emisor.\n\nCatálogo de diciembre de 2026.',

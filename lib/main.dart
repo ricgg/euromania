@@ -5,6 +5,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'screens.dart';
 import 'store.dart';
 import 'style.dart';
+import 'update.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -13,6 +14,8 @@ Future<void> main() async {
   final store = Store();
   await store.open();
   runApp(Euromania(store));
+  AppLifecycleListener(onResume: updates.resumed);
+  await updates.start();
 }
 
 class Euromania extends StatelessWidget {
