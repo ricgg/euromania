@@ -15,15 +15,21 @@ class Price {
 
   static const grades = ['g', 'vg', 'f', 'vf', 'xf', 'au', 'unc'];
 
+  /// The most worn grades are left out when there are better ones: for these coins they are all worth the same.
+  Iterable<String> get shown => byGrade.containsKey('vf') || byGrade.containsKey('xf') ? grades.skip(3) : grades;
+
   /// For the grade the collector chose. Without one, or for a proof, there is no single figure to give.
   double? worth(String grade) => switch (grade) { 'C' => byGrade['xf'] ?? byGrade['vf'], 'UNC' || 'BU' => byGrade['unc'], _ => null };
 }
 
 /// A coin of Numista's catalogue that may be ours.
 class Candidate {
-  Candidate(this.id, this.title);
+  Candidate(this.id, this.title, {this.severalYears = false});
   final int id;
   final String title;
+
+  /// Made in more than one year, as ordinary coins are and commemoratives are not.
+  final bool severalYears;
 }
 
 enum Trouble { noKey, badKey, quota, offline, notFound, unexpected }
@@ -80,7 +86,10 @@ class Numista {
   /// The 2 euro coins of that country and year, the likeliest first.
   Future<List<Candidate>> candidates(String key, Coin c) => _read(() async {
     final found = await _get(key, '/types', {'issuer': await _issuer(key, c.cc), 'q': '2 euro', 'year': '${c.year}', 'count': '100'});
-    final list = [for (final x in found['types']) if (RegExp(r'^2 euros?\b(?! cent)', caseSensitive: false).hasMatch(x['title'])) Candidate(x['id'], x['title'])];
+    final list = [for (final x in found['types']) if (RegExp(r'^2 euros?\b(?! cent)', caseSensitive: false).hasMatch(x['title']) && !_notReal.hasMatch(x['title'])) Candidate(x['id'], x['title'], severalYears: (x['max_year'] ?? 0) != (x['min_year'] ?? 0))];
+    // The other kind goes, unless that leaves nothing.
+    final kind = [for (final x in list) if (c.commemorative ? !x.severalYears && x.title.contains('(') : x.severalYears) x];
+    if (kind.isNotEmpty) list.replaceRange(0, list.length, kind);
     if (list.isEmpty) throw PriceException(Trouble.notFound);
     final score = {for (final x in list) x: likeness(c, x.title)};
     return list..sort((a, b) => score[b]!.compareTo(score[a]!));
@@ -97,6 +106,8 @@ class Numista {
   });
 }
 
+/// Numista also lists what was never money.
+final _notReal = RegExp(r'\b(replica|copy|probe|trial|essai|pattern|fantasy|medal|token|counterfeit)\b', caseSensitive: false);
 const _common = {'euro', 'euros', 'the', 'and', 'for', 'from', 'with', 'anniversary', 'years', 'year', 'since', 'birth', 'death', 'first', 'coin'};
 Set<String> _words(String s) => {for (final w in fold(s).split(RegExp(r'[^a-z0-9]+'))) if (w.length > 2 && !_common.contains(w)) w};
 
@@ -110,7 +121,9 @@ double likeness(Coin c, String title) {
 }
 
 /// Whether the first is clear enough not to ask. A wrong price is worse than a question.
-bool isClear(Coin c, List<Candidate> l) {
+/// [alone] when the catalogue has no other coin of that kind, country and year: then a single answer is the one.
+bool isClear(Coin c, List<Candidate> l, {bool alone = false}) {
+  if (alone && l.length == 1 && l.first.severalYears != c.commemorative) return true;
   final best = likeness(c, l.first.title), next = l.length < 2 ? 0 : likeness(c, l[1].title);
   return best >= 0.5 && best - next >= 0.3;
 }

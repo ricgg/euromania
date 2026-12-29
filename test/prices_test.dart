@@ -37,6 +37,23 @@ void main() {
     expect(isClear(_coin, [Candidate(1, '2 Euro (Paulskirche)'), Candidate(2, '2 Euro (Paulskirche; coloured)')]), isTrue);
   });
 
+  test('Cyprus 2024, as Numista really answers: no need to ask', () async {
+    const cyprus = Coin(id: 'x', cc: 'CY', year: 2024, kind: 'comm', en: '20 years since the Accession of Cyprus to the European Union'), ordinary = Coin(id: 'r', cc: 'CY', year: 2024, kind: 'reg');
+    final n = Numista(MockClient((r) async => http.Response(jsonEncode(r.url.path.endsWith('/issuers') ? {'issuers': [{'code': 'chypre', 'name': 'Cyprus'}]}
+      : {'types': [{'id': 2180, 'title': '2 Euros', 'min_year': 2008, 'max_year': 2025}, {'id': 431867, 'title': '2 Euros (EU Membership)', 'min_year': 2024, 'max_year': 2024}]}), 200)));
+    final a = await n.candidates('k', cyprus), b = await n.candidates('k', ordinary);
+    expect(a.map((x) => x.id), [431867]); expect(isClear(cyprus, a, alone: true), isTrue); expect(isClear(cyprus, a), isFalse);
+    expect(b.map((x) => x.id), [2180]); expect(isClear(ordinary, b, alone: true), isTrue);
+  });
+
+  test('Monaco 2007: replicas and trials are not offered', () async {
+    const grace = Coin(id: 'm', cc: 'MC', year: 2007, kind: 'comm', en: 'The 25th anniversary of the death of Princess Grace');
+    final n = Numista(MockClient((r) async => http.Response(jsonEncode(r.url.path.endsWith('/issuers') ? {'issuers': [{'code': 'monaco', 'name': 'Monaco'}]}
+      : {'types': [for (final (id, t) in [(1, '2 Euros (Replica)'), (2, '2 Euros (Probe Trial Essai Coin)'), (3, '2 Euros - Albert II (Grace Kelly)')]) {'id': id, 'title': t, 'min_year': 2007, 'max_year': 2007}]}), 200)));
+    final l = await n.candidates('k', grace);
+    expect(l.map((x) => x.id), [3]); expect(isClear(grace, l, alone: true), isTrue);
+  });
+
   test('says what went wrong', () async {
     Future<Trouble?> trouble(int status, [String key = 'k']) async { try { await fake([], status: status).candidates(key, _coin); return null; } on PriceException catch (e) { return e.trouble; } }
     expect(await trouble(200, ''), Trouble.noKey); expect(await trouble(401), Trouble.badKey); expect(await trouble(429), Trouble.quota); expect(await trouble(500), Trouble.unexpected);

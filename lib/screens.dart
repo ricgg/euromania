@@ -398,7 +398,7 @@ class _PriceBoxState extends State<PriceBox> {
       ]),
       if (price != null) ...[
         if (price.byGrade.isEmpty) Text(t('Numista aún no tiene precio para esta moneda.', 'Numista has no price for this coin yet.')),
-        for (final g in Price.grades) if (price.byGrade[g] case final v?) Padding(padding: const EdgeInsets.only(top: 4), child: Row(children: [Expanded(child: Text(_grade(g))), Text(euros(v))])),
+        for (final g in price.shown) if (price.byGrade[g] case final v?) Padding(padding: const EdgeInsets.only(top: 4), child: Row(children: [Expanded(child: Text(_grade(g))), Text(euros(v))])),
         const SizedBox(height: 6),
         Text('${t('Fuente: Numista', 'Source: Numista')} · N#${price.typeId} · ${price.title} · ${DateFormat.yMMMd(isEnglish ? 'en' : 'es').format(price.at)}', style: small),
       ],

@@ -159,7 +159,7 @@ class Store extends ChangeNotifier {
     var type = known == null ? null : Candidate(known.typeId, known.title);
     if (type == null) {
       final list = await numista.candidates(numistaKey, p.coin);
-      type = isClear(p.coin, list) ? list.first : await choose(list);
+      type = isClear(p.coin, list, alone: coins.where((c) => c.cc == p.coin.cc && c.year == p.coin.year && c.commemorative == p.coin.commemorative).length == 1) ? list.first : await choose(list);
       if (type == null) return;
     }
     final price = await numista.price(numistaKey, p, type);
