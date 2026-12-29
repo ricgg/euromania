@@ -59,10 +59,10 @@ class _StatsPageState extends State<StatsPage> {
       final recent = items.where(isDated).toList()..sort((a, b) => b.added - a.added);
       final undated = items.length - recent.length, byCountry = <String, int>{};
       for (final i in items) { if (s.pieceOf(i.piece) case final p?) byCountry.update(p.coin.cc, (n) => n + 1, ifAbsent: () => 1); }
-      Widget title(String a, [String? b]) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(a, style: text.titleMedium?.copyWith(fontWeight: FontWeight.bold)), if (b != null) Text(b, style: text.bodySmall)]);
+      Widget title(String a, [String? b]) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(a, style: text.titleMedium), if (b != null) Text(b, style: text.bodySmall)]);
       Widget tile(String label, String value, String note, [Color? key]) => _Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(spacing: 6, children: [if (key != null) _Key(key), Flexible(child: Text(label, style: text.bodySmall))]),
-        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: text.headlineMedium?.copyWith(fontWeight: FontWeight.w600))),
+        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(value, style: text.headlineMedium)),
         Text(note, style: text.bodySmall),
       ]));
       return ListView(padding: const EdgeInsets.all(16), children: [
@@ -70,8 +70,8 @@ class _StatsPageState extends State<StatsPage> {
         tile(t('Valor facial', 'Face value'), euros(last.facial), t('${_coins(last.coins)} × 2 €', '${_coins(last.coins)} × €2'), ink.facial),
         const SizedBox(height: 8),
         tile(t('Valor potencial', 'Potential value'), euros(last.potential), gain < 0.005 ? t('Igual que el facial', 'Same as face value') : '+${euros(gain)} (+${number((gain / last.facial * 100).round())} %)', ink.potential),
-        if (without > 0) Padding(padding: const EdgeInsets.only(top: 8), child: Material(color: Theme.of(context).colorScheme.secondaryContainer, borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias, child: ListTile(
-          leading: const Icon(Icons.edit_note), trailing: const Icon(Icons.chevron_right),
+        if (without > 0) Padding(padding: const EdgeInsets.only(top: 8), child: Material(color: Theme.of(context).colorScheme.primaryContainer, borderRadius: BorderRadius.circular(20), clipBehavior: Clip.antiAlias, child: ListTile(
+          leading: const Icon(Icons.edit_note), trailing: const Icon(Icons.chevron_right_rounded),
           title: Text(t('${_coins(without)} sin precio o sin estado', '${_coins(without)} without a price or condition')),
           subtitle: Text(t('${without == 1 ? 'Cuenta' : 'Cuentan'} por sus 2 €. Toca para ${without == 1 ? 'completarla' : 'completarlas'}.', 'Counted as €2 each. Tap to complete.')),
           onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GapsPage(s)))))),
@@ -81,16 +81,16 @@ class _StatsPageState extends State<StatsPage> {
           _ValueChart(points, key: ValueKey(span)),
           Row(children: [
             Expanded(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [for (final v in Span.values) _RangeChip(v, selected: v == span, onTap: spans.contains(v) ? () => setState(() => picked = v) : null)]))),
-            IconButton.filledTonal(tooltip: t('Ampliar el gráfico', 'Expand the chart'), icon: const Icon(Icons.open_in_full, size: 20),
+            IconButton.filledTonal(tooltip: t('Ampliar el gráfico', 'Expand the chart'), icon: const Icon(Icons.open_in_full_rounded, size: 20),
               onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => FullChartPage(s, history, span)))),
           ]),
         ])),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         _Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
           title(t('Monedas añadidas', 'Coins added'), switch (buckets.firstOrNull?.unit) { Unit.day => t('Por día', 'By day'), Unit.year => t('Por año', 'By year'), _ => t('Por mes', 'By month') }),
           if (buckets.isEmpty) Text(t('Tus monedas son de antes de que la app apuntara la fecha.', 'Your coins are from before the app noted the date.')) else _AddedChart(buckets, key: ValueKey(span)),
         ])),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         _Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
           title(t('Mis monedas por país', 'My coins by country'), t('Toca un país para ver cuántas tienes', 'Touch a country to see how many you have')),
           EuropeMap(s.europe, byCountry, (cc) { final p = Progress.of(s.slots.where((x) => x.coin.cc == cc), s.owned); return t('${number(p.have)} de ${number(p.total)} distintas', '${number(p.have)} of ${number(p.total)} different'); }),
@@ -123,7 +123,7 @@ class _Panel extends StatelessWidget {
   const _Panel({required this.child});
   final Widget child;
   @override
-  Widget build(BuildContext context) => Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainer, borderRadius: BorderRadius.circular(16)), child: child);
+  Widget build(BuildContext context) => Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainer, borderRadius: BorderRadius.circular(20)), child: child);
 }
 
 /// The dot that says which line is which.

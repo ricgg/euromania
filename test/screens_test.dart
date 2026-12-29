@@ -133,7 +133,7 @@ void main() {
     Future<void> press(Finder f) async { await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }
     await press(find.text('Rareza')); await press(find.textContaining('Muy rara  ·'));
     await press(find.text('Orden: año')); await press(find.text('Más raras primero'));
-    expect(find.textContaining('Más raras primero  ·'), findsOneWidget);
+    expect(find.text('Más raras primero'), findsOneWidget);
     await press(find.byTooltip('Qué significa la rareza'));
     expect(find.text('Hasta 25.000'), findsOneWidget); expect(find.text('Más de 2.000.000'), findsOneWidget);
   });
@@ -141,7 +141,7 @@ void main() {
   testWidgets('the collection goes by country or by year, down to its coins', (tester) async {
     final s = await pump(tester);
     await s.addItem(s.coins.firstWhere((c) => c.id.startsWith('c-2024-cy')).id);
-    await tester.tap(find.text('Mi colección')); await tester.pumpAndSettle();
+    await tester.tap(find.text('Mi colección').last); await tester.pumpAndSettle();
     expect(find.text('Chipre'), findsOneWidget); expect(find.text('1/9'), findsOneWidget);
     await tester.tap(find.text('Por año')); await tester.pumpAndSettle();
     expect(find.text('Chipre'), findsNothing);
@@ -149,7 +149,7 @@ void main() {
     await tester.scrollUntilVisible(find.text('1/$of2024'), 100, scrollable: find.byType(Scrollable).last);
     await tester.ensureVisible(find.text('1/$of2024')); await tester.pumpAndSettle();
     await tester.tap(find.text('1/$of2024')); await tester.pumpAndSettle();
-    expect(find.textContaining('2024  ·  $of2024'), findsOneWidget); expect(find.text('Borrar filtros'), findsOneWidget);
+    expect(find.text('$of2024 monedas'), findsOneWidget); expect(find.text('Borrar filtros'), findsOneWidget);
   });
 
   testWidgets('the price is asked for on opening only when wanted, once, and without questions', (tester) async {
@@ -259,7 +259,7 @@ void main() {
       };
       s.prices = {spain.id: Price(1, 'x', {'unc': 3}, now), rare.id: Price(2, 'y', {'unc': 800, 'xf': 700}, now), Piece(german, 'J').key: Price(3, 'z', {'unc': 5}, now)};
       await s.save(s.items['cheap']!);
-      await tester.tap(find.text('Mi colección')); await tester.pumpAndSettle();
+      await tester.tap(find.text('Mi colección').last); await tester.pumpAndSettle();
       Future<List<double>> tops(List<String> texts) async => [for (final x in texts) tester.getTopLeft(find.text(x)).dy];
       tester.view.physicalSize = const Size(360, 3000); await tester.pumpAndSettle();
       await tester.tap(find.text('Por valor')); await tester.pumpAndSettle();
@@ -302,7 +302,7 @@ void main() {
     await press(find.text('Tipo')); await press(find.text('Corrientes').last); expect(find.text('Borrar filtros'), findsOneWidget);
     await tab('Ajustes'); await tester.scrollUntilVisible(find.text('Solo conmemorativas'), 100, scrollable: find.byType(Scrollable).last); await press(find.text('Solo conmemorativas'));
     expect(s.slots.length, lessThan(all)); expect(s.slots.every((x) => x.coin.commemorative), isTrue); expect(s.items.length, 1); expect(s.slotOf(ordinary.key), isNotNull);
-    await tab('Explorar'); expect(find.text('Tipo'), findsNothing); expect(find.text('Corrientes'), findsNothing); expect(find.text('Borrar filtros'), findsNothing); expect(find.textContaining('2026  ·'), findsOneWidget);
+    await tab('Explorar'); expect(find.text('Tipo'), findsNothing); expect(find.text('Corrientes'), findsNothing); expect(find.text('Borrar filtros'), findsNothing); expect(find.text('2026'), findsOneWidget);
     await tab('Mi colección'); expect(find.text('Corrientes'), findsNothing); expect(find.text('0 / ${number(s.slots.length)}'), findsOneWidget);
     await s.setVisible(Scope.all); await tester.pumpAndSettle(); expect(s.slots.length, all); expect(find.text('Corrientes'), findsOneWidget);
   });
@@ -401,10 +401,10 @@ void main() {
     await press(find.text('Rareza')); await press(find.textContaining('Muy rara  ·'));
     await press(find.text('Borrar filtros'));
     expect(tester.testTextInput.isVisible, isFalse, reason: 'the keyboard must not cover the tabs');
-    expect(find.text('Borrar filtros'), findsNothing); expect(find.text('chipre'), findsNothing); expect(find.textContaining('2026  ·'), findsOneWidget);
+    expect(find.text('Borrar filtros'), findsNothing); expect(find.text('chipre'), findsNothing); expect(find.text('2026'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'zzzz'); await tester.pumpAndSettle();
     await press(find.text('Ver todas las monedas'));
-    expect(find.textContaining('2026  ·'), findsOneWidget);
+    expect(find.text('2026'), findsOneWidget);
   });
 
   testWidgets('the way of counting changes the total and keeps the coins', (tester) async {

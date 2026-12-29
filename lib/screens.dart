@@ -17,6 +17,7 @@ import 'prices.dart';
 import 'stats.dart';
 import 'stats_page.dart';
 import 'store.dart';
+import 'style.dart';
 
 const _green = Color(0xFF1F7A4D);
 
@@ -48,17 +49,17 @@ Color rarityColor(Rarity r) => switch (r) {
   Rarity.uncommon => const Color(0xFF2E7DB5), Rarity.common => const Color(0xFF7A8594),
 };
 
-Widget _dot(Rarity r) => Container(width: 14, height: 14, decoration: BoxDecoration(color: rarityColor(r), shape: BoxShape.circle));
+Widget _dot(Rarity r) => Container(width: 10, height: 10, decoration: BoxDecoration(color: rarityColor(r), shape: BoxShape.circle));
 
 /// What each class means, with [current] marked.
 Future<void> showRarityInfo(BuildContext context, [Rarity? current]) => showModalBottomSheet<void>(
   context: context, showDragHandle: true, isScrollControlled: true,
   builder: (c) => SafeArea(child: SingleChildScrollView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    _title(c, t('Rareza por tirada', 'Rarity by mintage')), const SizedBox(height: 4),
+    SectionTitle(t('Rareza por tirada', 'Rarity by mintage')),
     Text(t('Según cuántas monedas se fabricaron:', 'By how many coins were made:')), const SizedBox(height: 8),
     for (final r in Rarity.values) Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: r == current ? Theme.of(c).colorScheme.secondaryContainer : null, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: r == current ? Theme.of(c).colorScheme.primaryContainer : null, borderRadius: BorderRadius.circular(12)),
       child: Row(spacing: 12, children: [_dot(r), Expanded(child: Text(rarityName(r), style: const TextStyle(fontWeight: FontWeight.bold))), Expanded(flex: 2, child: Text(rarityRange(r), textAlign: TextAlign.end))])),
     const SizedBox(height: 8),
     Text(t('Es una clasificación de Euromania, no oficial. Una tirada baja no siempre significa un precio alto: también cuentan el estado y cuánta gente la busca. En las conmemorativas alemanas se usa el total de las cinco cecas.',
@@ -144,7 +145,7 @@ class _ExplorerState extends State<Explorer> {
     menuChildren: [for (final (v, name) in options) MenuItemButton(onPressed: () => change(() => pick(v)), child: Text(name))],
     builder: (_, menu, _) => FilterChip(
       selected: active, showCheckmark: false, onSelected: (_) => menu.isOpen ? menu.close() : menu.open(),
-      label: Row(mainAxisSize: MainAxisSize.min, children: [Text(label), const Icon(Icons.arrow_drop_down, size: 18)])),
+      label: Row(mainAxisSize: MainAxisSize.min, children: [Text(label), const SizedBox(width: 2), const Icon(Icons.expand_more_rounded, size: 18)])),
   );
 
   @override
@@ -172,13 +173,14 @@ class _ExplorerState extends State<Explorer> {
       : [(t('Más raras primero', 'Rarest first'), inYears..sort((a, b) { final d = byMintage(a, b); return d != 0 ? d : place[a]! - place[b]!; }))];
     final text = MediaQuery.textScalerOf(context);
     return Column(children: [
-      Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 4), child: SearchBar(
-        controller: search, hintText: t('País, año o tema', 'Country, year or subject'), leading: const Icon(Icons.search), elevation: const WidgetStatePropertyAll(0),
+      if (!friend) Padding(padding: const EdgeInsets.fromLTRB(16, 12, 20, 0), child: PageTitle(t('Explorar', 'Explore'), note: list.length == 1 ? t('1 moneda', '1 coin') : t('${number(list.length)} monedas', '${number(list.length)} coins'))),
+      Padding(padding: EdgeInsets.fromLTRB(16, friend ? 12 : 0, 16, 8), child: SearchBar(
+        controller: search, hintText: t('País, año o tema', 'Country, year or subject'), leading: Icon(Icons.search_rounded, color: Theme.of(context).colorScheme.onSurfaceVariant),
         onChanged: (v) => change(() => f.query = v),
         trailing: [if (f.query.isNotEmpty) IconButton(tooltip: t('Borrar', 'Clear'), icon: const Icon(Icons.close), onPressed: () { search.clear(); change(() => f.query = ''); })],
       )),
       Align(alignment: Alignment.centerLeft, child: SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16), child: Row(spacing: 8, children: [
-        if (f.active) ActionChip(avatar: const Icon(Icons.filter_alt_off), label: Text(t('Borrar filtros', 'Clear filters')), onPressed: clear),
+        if (f.active) ActionChip(avatar: const Icon(Icons.close_rounded), label: Text(t('Borrar filtros', 'Clear filters')), onPressed: clear),
         choice<String?>(f.country == null ? t('País', 'Country') : '${flag(f.country!)} ${countryName(f.country!)}', f.country != null,
           [(null, t('Todos los países', 'All countries')), for (final c in countries) (c, '${flag(c)}  ${countryName(c)}')], (v) => f.country = v),
         choice<int?>(f.year == null ? t('Año', 'Year') : '${f.year}', f.year != null, [(null, t('Todos los años', 'All years')), for (final y in {for (final x in s.slots) x.years.last}.toList()..sort((a, b) => b - a)) (y, '$y')], (v) => f.year = v),
@@ -193,14 +195,14 @@ class _ExplorerState extends State<Explorer> {
             Text(t('Ninguna moneda con estos filtros', 'No coins match these filters'), textAlign: TextAlign.center),
             FilledButton.tonal(onPressed: clear, child: Text(t('Ver todas las monedas', 'Show all coins')))])))
         : LayoutBuilder(builder: (_, box) {
-            const gap = 8.0, side = 12.0;
-            final columns = ((box.maxWidth - 2 * side + gap) / (112 + gap)).floor().clamp(2, 12);
+            const gap = 10.0, side = 16.0;
+            final columns = ((box.maxWidth - 2 * side + gap) / (104 + gap)).floor().clamp(2, 12);
             final cell = (box.maxWidth - 2 * side - gap * (columns - 1)) / columns;
             return CustomScrollView(controller: scroll, keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, slivers: [
               for (final (name, items) in sections) ...[
-                SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 8), child: Text('$name  ·  ${number(items.length)}', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)))),
+                SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(20, 18, 20, 10), child: Row(children: [Expanded(child: Text(name, style: Theme.of(context).textTheme.titleLarge)), Text(number(items.length), style: Theme.of(context).textTheme.bodySmall)]))),
                 SliverPadding(padding: const EdgeInsets.symmetric(horizontal: side), sliver: SliverGrid.builder(
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: columns, mainAxisSpacing: gap, crossAxisSpacing: gap, mainAxisExtent: cell + 8 + text.scale(54)),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: columns, mainAxisSpacing: gap, crossAxisSpacing: gap, mainAxisExtent: cell + 10 + text.scale(56)),
                   itemCount: items.length, itemBuilder: (_, i) => _Card(s, items[i], owned, widget.friend))),
               ],
               SliverToBoxAdapter(child: SizedBox(height: 16 + MediaQuery.paddingOf(context).bottom)),
@@ -221,9 +223,9 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) {
     final n = slot.count(owned), c = slot.coin, text = Theme.of(context).textTheme, mint = slot.pieces.length == 1 ? slot.pieces.first.mint : '';
     final photo = friend != null || n == 0 ? null : slot.pieces.expand((p) => store.itemsOf(p.key)).expand((i) => i.photos).firstOrNull;
-    return Semantics(label: n > 0 ? t('Conseguida', 'Owned') : t('Falta', 'Missing'), child: Material(
+    return Semantics(label: n > 0 ? t('$n en la colección', '$n in the collection') : t('Falta', 'Missing'), child: Material(
       color: Theme.of(context).colorScheme.surfaceContainer, clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: n > 0 ? const BorderSide(color: _green, width: 2) : BorderSide.none),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(round), side: n > 0 ? const BorderSide(color: _green, width: 1.5) : BorderSide.none),
       child: InkWell(
         onTap: () {
           // Otherwise the keyboard comes back with the search box on return, over the tabs.
@@ -233,30 +235,19 @@ class _Card extends StatelessWidget {
         child: Padding(padding: const EdgeInsets.all(8), child: Column(children: [
           Expanded(child: Stack(alignment: Alignment.center, children: [
             photo != null ? CoinPhoto(store.photo(photo)) : CoinArt(c, year: slot.yearLabel),
-            if (n > 0) Align(alignment: Alignment.topRight, child: Badge(backgroundColor: _green, textColor: Colors.white, label: Text(n > 1 ? '×$n' : '✓'))),
-            if (mint.isNotEmpty) Align(alignment: Alignment.topLeft, child: Badge(backgroundColor: Theme.of(context).colorScheme.primary, textColor: Theme.of(context).colorScheme.onPrimary, label: Text(mint))),
+            if (n > 0) Align(alignment: Alignment.topRight, child: Badge(backgroundColor: _green, textColor: Colors.white, label: Text('$n'))),
+            if (mint.isNotEmpty) Align(alignment: Alignment.topLeft, child: Badge(backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest, textColor: Theme.of(context).colorScheme.onSurface, label: Text(mint))),
           ])),
-          const SizedBox(height: 4),
-          Text('${flag(c.cc)} ${countryName(c.cc)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: text.labelMedium?.copyWith(fontWeight: FontWeight.bold, height: 1.2)),
+          const SizedBox(height: 6),
+          Text('${flag(c.cc)} ${countryName(c.cc)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: text.labelMedium?.copyWith(height: 1.25)),
           // Always the height of two lines, so the coins of a row stay level.
-          SizedBox(height: MediaQuery.textScalerOf(context).scale(11) * 2.4 + 1, child: Text(c.title, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: text.labelSmall?.copyWith(fontSize: 11, height: 1.2, letterSpacing: 0))),
+          SizedBox(height: MediaQuery.textScalerOf(context).scale(11) * 2.4 + 1, child: Text(c.title, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: text.labelSmall?.copyWith(height: 1.2, color: Theme.of(context).colorScheme.onSurfaceVariant))),
         ])),
       ),
     ));
   }
 }
 
-class _Box extends StatelessWidget {
-  const _Box({required this.child, this.color, this.onTap});
-  final Widget child;
-  final Color? color;
-  final VoidCallback? onTap;
-  @override
-  Widget build(BuildContext context) => Material(color: color ?? Theme.of(context).colorScheme.surfaceContainer, borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias,
-    child: InkWell(onTap: onTap, child: Padding(padding: const EdgeInsets.all(14), child: child)));
-}
-
-Widget _title(BuildContext c, String s) => Text(s, style: Theme.of(c).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold));
 Widget _bar(double v, {double height = 4}) => LinearProgressIndicator(value: v, minHeight: height, borderRadius: BorderRadius.circular(height));
 
 /// How my collection is laid out: progress by country or by year, or my own coins by what they sell for or how few there are.
@@ -285,41 +276,51 @@ class _CollectionViewState extends State<CollectionView> {
     final ofYear = <int, List<Slot>>{};
     for (final s in list) { (ofYear[s.years.last] ??= []).add(s); }
     final years = [for (final g in ofYear.entries) (g.key, Progress.of(g.value, owned))]..sort((a, b) => b.$1 - a.$1);
-    Widget line(Widget mark, String? name, Progress p, VoidCallback open) => Padding(padding: const EdgeInsets.only(top: 8), child: _Box(onTap: open, child: Row(spacing: 12, children: [
+    final text = Theme.of(context).textTheme;
+    Widget line(Widget mark, String? name, Progress p, VoidCallback open) => InkWell(onTap: open, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14), child: Row(spacing: 14, children: [
       mark,
-      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [if (name != null) Text(name, style: const TextStyle(fontWeight: FontWeight.w600)), _bar(p.fraction)])),
-      Text('${p.have}/${p.total}'),
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [if (name != null) Text(name, style: text.titleSmall), _bar(p.fraction)])),
+      Text('${p.have}/${p.total}', style: text.bodySmall),
     ])));
+    // White on blue in either theme, as the one thing to see first.
+    Widget jump(String label, Show show) => Material(color: const Color(0x29FFFFFF), shape: const StadiumBorder(), clipBehavior: Clip.antiAlias, child: InkWell(onTap: () => widget.go(show, scope),
+      child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 40), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), child: Center(widthFactor: 1, heightFactor: 1, child: Text(label, style: text.titleSmall?.copyWith(color: Colors.white)))))));
     return ListView(padding: _page(context), children: [
+      PageTitle(t('Mi colección', 'Collection')),
       if (widget.store.visible == Scope.all) ...[
-        Wrap(spacing: 8, children: [for (final s in Scope.values) ChoiceChip(label: Text(scopeName(s)), selected: scope == s, showCheckmark: false, onSelected: (_) => setState(() => picked = s))]),
-        const SizedBox(height: 8),
+        Segments(options: [for (final s in Scope.values) (s, scopeName(s), scopeName(s))], value: scope, onChanged: (s) => setState(() => picked = s)),
+        const SizedBox(height: 12),
       ],
-      _Box(color: colors.primaryContainer, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('${number(total.have)} / ${number(total.total)}', style: Theme.of(context).textTheme.displaySmall?.copyWith(fontWeight: FontWeight.w900)),
-        const SizedBox(height: 12), _bar(total.fraction, height: 8), const SizedBox(height: 8),
-        Wrap(spacing: 8, children: [
-          ActionChip(label: Text(t('Me faltan ${number(total.total - total.have)}', 'Missing ${number(total.total - total.have)}')), onPressed: () => widget.go(Show.missing, scope)),
-          ActionChip(label: Text(t('Repetidas ${number(repeated)}', 'Repeated ${number(repeated)}')), onPressed: () => widget.go(Show.repeated, scope)),
+      Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(borderRadius: BorderRadius.circular(round + 4),
+        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF3570CE), Color(0xFF17346B)])), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Expanded(child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text('${number(total.have)} / ${number(total.total)}', style: text.displaySmall?.copyWith(color: Colors.white)))),
+          Text('${(total.fraction * 100).floor()} %', style: text.titleMedium?.copyWith(color: const Color(0xD9FFFFFF))),
+        ]),
+        const SizedBox(height: 14), LinearProgressIndicator(value: total.fraction, minHeight: 8, borderRadius: BorderRadius.circular(8), color: Colors.white, backgroundColor: const Color(0x33FFFFFF)), const SizedBox(height: 16),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          jump(t('Me faltan ${number(total.total - total.have)}', 'Missing ${number(total.total - total.have)}'), Show.missing),
+          jump(t('Repetidas ${number(repeated)}', 'Repeated ${number(repeated)}'), Show.repeated),
         ]),
       ])),
-      const SizedBox(height: 8),
-      _Box(onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => StatsPage(widget.store))), child: Row(spacing: 12, children: [
-        Icon(Icons.insights, color: colors.primary),
+      const SizedBox(height: gapS),
+      Box(onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => StatsPage(widget.store))), child: Row(spacing: 12, children: [
+        Container(width: 44, height: 44, decoration: BoxDecoration(color: colors.primaryContainer, borderRadius: BorderRadius.circular(14)), child: Icon(Icons.insights_rounded, color: colors.primary)),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(t('Analíticas', 'Analytics'), style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(t('Analíticas', 'Analytics'), style: text.titleMedium),
           Text(owned.isEmpty ? t('Cuánto vale tu colección y cómo crece', 'What your collection is worth and how it grows')
             : t('Facial ${euros(widget.store.items.length * face)} · Potencial ${euros(widget.store.worth.total)}', 'Face ${euros(widget.store.items.length * face)} · Potential ${euros(widget.store.worth.total)}'), style: Theme.of(context).textTheme.bodySmall),
         ])),
-        const Icon(Icons.chevron_right),
+        Icon(Icons.chevron_right_rounded, color: colors.onSurfaceVariant),
       ])),
-      const SizedBox(height: 12),
-      Wrap(spacing: 8, children: [for (final (v, name) in [
+      const SizedBox(height: 20),
+      Segments(options: [for (final (v, name) in [
         (_View.country, t('Por país', 'By country')), (_View.year, t('Por año', 'By year')), (_View.value, t('Por valor', 'By value')), (_View.rarity, t('Por rareza', 'By rarity')),
-      ]) ChoiceChip(label: Text(name), selected: view == v, showCheckmark: false, onSelected: (_) => setState(() => view = v))]),
+      ]) (v, name, name)], value: view, onChanged: (v) => setState(() => view = v)),
+      const SizedBox(height: 12),
       ...switch (view) {
-        _View.country => [for (final (cc, p) in countries) line(Text(flag(cc), style: const TextStyle(fontSize: 24)), countryName(cc), p, () => widget.go(Show.all, scope, country: cc))],
-        _View.year => [for (final (y, p) in years) line(Text('$y', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)), null, p, () => widget.go(Show.all, scope, year: y))],
+        _View.country => [Group(inset: 56, children: [for (final (cc, p) in countries) line(Text(flag(cc), style: const TextStyle(fontSize: 24)), countryName(cc), p, () => widget.go(Show.all, scope, country: cc))])],
+        _View.year => [Group(children: [for (final (y, p) in years) line(Text('$y', style: text.titleMedium), null, p, () => widget.go(Show.all, scope, year: y))])],
         _View.value => _byValue(),
         _View.rarity => _byRarity(),
       },
@@ -344,16 +345,16 @@ class _CollectionViewState extends State<CollectionView> {
     return found.values.toList();
   }
 
-  Widget _coin(Item i, Piece p, int count, String value, String note) => Padding(padding: const EdgeInsets.only(top: 8), child: _Box(
+  Widget _coin(Item i, Piece p, int count, String value, String note) => InkWell(
     onTap: () => openItem(context, widget.store, i),
-    child: Row(spacing: 12, children: [
+    child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12), child: Row(spacing: 12, children: [
       SizedBox(width: 44, child: i.photos.isEmpty ? CoinArt(p.coin) : CoinPhoto(widget.store.photo(i.photos.first))),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('${flag(p.coin.cc)} ${widget.store.profiles ? widget.store.nameOf(i) : p.code}${count > 1 ? '  ×$count' : ''}', style: const TextStyle(fontWeight: FontWeight.w600)),
-        Text(p.coin.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        Text('${flag(p.coin.cc)} ${widget.store.profiles ? widget.store.nameOf(i) : p.code}${count > 1 ? '  ×$count' : ''}', style: Theme.of(context).textTheme.titleSmall),
+        Text(p.coin.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
         Text(note, style: Theme.of(context).textTheme.bodySmall),
       ])),
-      Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
+      Text(value, style: Theme.of(context).textTheme.titleMedium),
     ])));
 
   /// The dearest first. Those whose value is not known go last: they are not cheap, only unpriced.
@@ -367,13 +368,13 @@ class _CollectionViewState extends State<CollectionView> {
     if (known.isEmpty && unknown.isEmpty) return [_none()];
     final missing = unknown.fold(0, (a, x) => a + x.$3);
     return [
-      for (final (i, p, n, v) in known) _coin(i, p, n, euros(v), grades[i.grade] ?? ''),
+      if (known.isNotEmpty) Group(inset: 72, children: [for (final (i, p, n, v) in known) _coin(i, p, n, euros(v), grades[i.grade] ?? '')]),
       if (unknown.isNotEmpty) ...[
-        Padding(padding: const EdgeInsets.only(top: 16), child: Row(children: [
-          Expanded(child: Text(t('Sin valor todavía  ·  $missing', 'Not valued yet  ·  $missing'), style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
+        Padding(padding: const EdgeInsets.fromLTRB(4, 16, 0, 4), child: Row(children: [
+          Expanded(child: Text(t('Sin valor todavía  ·  $missing', 'Not valued yet  ·  $missing'), style: Theme.of(context).textTheme.titleMedium)),
           TextButton(onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GapsPage(s))), child: Text(t('Completar', 'Complete'))),
         ])),
-        for (final (i, p, n) in unknown) _coin(i, p, n, '—', gapsOf(i, s.prices[i.piece]).map(gapName).join(' · ')),
+        Group(inset: 72, children: [for (final (i, p, n) in unknown) _coin(i, p, n, '—', gapsOf(i, s.prices[i.piece]).map(gapName).join(' · '))]),
       ],
     ];
   }
@@ -384,12 +385,12 @@ class _CollectionViewState extends State<CollectionView> {
       ..sort((a, b) => a.$3 == null || b.$3 == null ? (a.$3 == null ? 1 : 0) - (b.$3 == null ? 1 : 0) : a.$3!.compareTo(b.$3!));
     if (l.isEmpty) return [_none()];
     return [for (final r in [...Rarity.values, null]) if (l.where((x) => rarity(x.$3) == r).toList() case final group when group.isNotEmpty) ...[
-      Padding(padding: const EdgeInsets.only(top: 16), child: Row(spacing: 8, children: [
+      Padding(padding: const EdgeInsets.fromLTRB(4, 8, 0, 4), child: Row(spacing: 8, children: [
         if (r != null) _dot(r),
-        Expanded(child: Text('${r == null ? t('Sin tirada conocida', 'Mintage unknown') : rarityName(r)}  ·  ${group.fold(0, (a, x) => a + x.$4)}', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold))),
+        Expanded(child: Text('${r == null ? t('Sin tirada conocida', 'Mintage unknown') : rarityName(r)}  ·  ${group.fold(0, (a, x) => a + x.$4)}', style: Theme.of(context).textTheme.titleMedium)),
         if (r != null) IconButton(tooltip: t('Qué significa la rareza', 'What rarity means'), icon: const Icon(Icons.info_outline), onPressed: () => showRarityInfo(context, r)),
       ])),
-      for (final (i, p, m, n) in group) _coin(i, p, n, '', m == null ? (p.coin.setsOnly ? t('Solo en carteras', 'Sets only') : t('Sin dato', 'Unknown')) : t('${number(m)} fabricadas', '${number(m)} made')),
+      Group(inset: 72, children: [for (final (i, p, m, n) in group) _coin(i, p, n, '', m == null ? (p.coin.setsOnly ? t('Solo en carteras', 'Sets only') : t('Sin dato', 'Unknown')) : t('${number(m)} fabricadas', '${number(m)} made'))]),
     ]];
   }
 }
@@ -419,33 +420,34 @@ class DetailPage extends StatelessWidget {
     final c = slot.coin, text = Theme.of(context).textTheme, mintage = slot.mintage;
     final five = c.mints.isNotEmpty && c.commemorative;
     final mints = {for (final p in slot.pieces) if (p.mint.isNotEmpty) p.mint};
-    Widget fact(String a, String b) => Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: Text(a)), Expanded(child: Text(b, textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.bold)))]));
+    Widget fact(String a, String b) => Padding(padding: const EdgeInsets.symmetric(vertical: 9), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: Text(a, style: text.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant))), Expanded(child: Text(b, textAlign: TextAlign.end, style: text.titleSmall))]));
     return Scaffold(
       appBar: AppBar(title: Text('${flag(c.cc)} ${countryName(c.cc)} · ${slot.yearLabel}')),
       body: SafeArea(child: ListenableBuilder(listenable: store, builder: (_, _) => ListView(padding: const EdgeInsets.all(16), children: [
-        Center(child: SizedBox(width: 280, child: CoinArt(c, year: slot.yearLabel))),
-        const SizedBox(height: 12),
-        Text(c.title, textAlign: TextAlign.center, style: text.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
-        const SizedBox(height: 12),
-        _Box(color: Theme.of(context).colorScheme.secondaryContainer, child: Column(children: [
+        Center(child: Container(width: 264, decoration: const BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: Color(0x330D1421), blurRadius: 40, offset: Offset(0, 18))]), child: CoinArt(c, year: slot.yearLabel))),
+        const SizedBox(height: 28),
+        Text(c.title, textAlign: TextAlign.center, style: text.headlineSmall),
+        const SizedBox(height: 20),
+        Box(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), child: Column(children: [
           if (c.issued != null) fact(t('Emisión', 'Issued'), c.issued!),
           if (slot.years.length == 1) ...[
             fact(five ? t('Tirada (5 cecas)', 'Mintage (5 mints)') : t('Tirada', 'Mintage'), mintage != null ? number(mintage) + (c.setsOnly ? t(', solo en carteras', ', sets only') : '') : c.setsOnly ? t('Solo en carteras', 'Sets only') : t('Sin dato', 'Unknown')),
-            if (rarity(mintage) case final r?) InkWell(onTap: () => showRarityInfo(context, r), child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(spacing: 6, children: [
-              Flexible(child: Text(t('Rareza por tirada', 'Rarity by mintage'))), Icon(Icons.info_outline, size: 20, semanticLabel: t('Qué significa', 'What it means')),
-              Expanded(child: Text(rarityName(r), textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.bold))), _dot(r),
+            if (rarity(mintage) case final r?) InkWell(onTap: () => showRarityInfo(context, r), child: Padding(padding: const EdgeInsets.symmetric(vertical: 9), child: Row(spacing: 6, children: [
+              Flexible(child: Text(t('Rareza por tirada', 'Rarity by mintage'), style: text.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant))), Icon(Icons.info_outline_rounded, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant, semanticLabel: t('Qué significa', 'What it means')),
+              Expanded(child: Text(rarityName(r), textAlign: TextAlign.end, style: text.titleSmall)), _dot(r),
             ]))),
           ] else fact(t('Años con este diseño', 'Years of this design'), '${slot.years.length}'),
           if (mints.isNotEmpty) fact(mints.length == 1 ? t('Ceca', 'Mint') : t('Cecas', 'Mints'), mints.map(mintName).join(', ')),
         ])),
+        const SizedBox(height: gapS),
+        for (final p in slot.pieces) if (slot.pieces.length == 1 || store.itemsOf(p.key).isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: gapS), child: PriceBox(store, p, key: ValueKey(p.key))),
+        OutlinedButton.icon(onPressed: () => _sales(context), icon: const Icon(Icons.open_in_new_rounded, size: 18), label: Text(t('Ver por cuánto se vende en eBay', 'See what it sells for on eBay'))),
         const SizedBox(height: 8),
-        for (final p in slot.pieces) if (slot.pieces.length == 1 || store.itemsOf(p.key).isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 8), child: PriceBox(store, p, key: ValueKey(p.key))),
-        OutlinedButton.icon(onPressed: () => _sales(context), icon: const Icon(Icons.open_in_new), label: Text(t('Ver por cuánto se vende en eBay', 'See what it sells for on eBay'))),
         Text(t('Abre las ventas ya cerradas. eBay puede pedirte iniciar sesión.', 'Opens completed sales. eBay may ask you to sign in.'), textAlign: TextAlign.center, style: text.bodySmall),
-        const SizedBox(height: 16),
-        _title(context, friend == null ? t('En mi colección', 'In my collection') : t('Lo que tiene ${friend!.name}', 'What ${friend!.name} has')),
-        for (final p in slot.pieces) Padding(padding: const EdgeInsets.only(top: 8), child: _piece(context, p)),
-        if (c.commemorative && c.description != null) ...[const SizedBox(height: 16), _title(context, t('El diseño real', 'The real design')), const SizedBox(height: 4), Text(c.description!)],
+        const SizedBox(height: gapL),
+        SectionTitle(friend == null ? t('En mi colección', 'In my collection') : t('Lo que tiene ${friend!.name}', 'What ${friend!.name} has')),
+        for (final p in slot.pieces) Padding(padding: const EdgeInsets.only(bottom: gapS), child: _piece(context, p)),
+        if (c.commemorative && c.description != null) ...[const SizedBox(height: 18), SectionTitle(t('El diseño real', 'The real design')), Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: Text(c.description!, style: text.bodyMedium?.copyWith(height: 1.55)))],
         const SizedBox(height: 16),
         Text((c.commemorative ? t('Fuente: Banco Central Europeo. ', 'Source: European Central Bank. ') : t('Tiradas: Wikipedia (CC BY-SA). ', 'Mintages: Wikipedia (CC BY-SA). ')) + (hasPicture(c) ? t('Imagen: BCE, recortada y con el tono igualado.', 'Picture: ECB, cropped and colour-matched.') : t('La imagen es una ilustración propia.', 'The picture is our own illustration.')), style: text.bodySmall),
       ]))),
@@ -467,7 +469,7 @@ class DetailPage extends StatelessWidget {
 
   Widget _piece(BuildContext context, Piece p) {
     final mine = store.itemsOf(p.key), theirs = friend?.pieces[p.key] ?? 0;
-    return _Box(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    return Box(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(p.mint.isEmpty ? '${p.coin.year}' : '${p.coin.year} · ${t('Ceca', 'Mint')} ${p.mint}', style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -483,12 +485,12 @@ class DetailPage extends StatelessWidget {
         ],
       ]),
       if (friend == null && store.profiles) for (final i in mine) Padding(padding: const EdgeInsets.only(top: 8), child: Material(
-        color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(12), clipBehavior: Clip.antiAlias,
+        color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(14), clipBehavior: Clip.antiAlias,
         child: ListTile(
           leading: SizedBox(width: 44, child: i.photos.isEmpty ? CoinArt(p.coin) : CoinPhoto(store.photo(i.photos.first))),
           title: Text(store.nameOf(i), style: const TextStyle(fontWeight: FontWeight.w600)),
           subtitle: Text(i.summary.isEmpty ? t('Toca para completar su ficha', 'Tap to fill in its details') : i.summary),
-          trailing: const Icon(Icons.chevron_right),
+          trailing: const Icon(Icons.chevron_right_rounded),
           onTap: () => openItem(context, store, i)))),
     ]));
   }
@@ -554,21 +556,22 @@ class _PriceBoxState extends State<PriceBox> {
   Widget build(BuildContext context) {
     final s = widget.store, p = widget.piece, price = s.prices[p.key], small = Theme.of(context).textTheme.bodySmall;
     final each = [for (final i in s.itemsOf(p.key)) ?price?.worth(s.valued(i).grade)], mine = each.isEmpty ? null : each.reduce((a, b) => a + b);
-    return _Box(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    return Box(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
-        Expanded(child: Text(t('Valor estimado', 'Estimated value') + (p.mint.isEmpty ? '' : ' · ${p.mint}'), style: const TextStyle(fontWeight: FontWeight.bold))),
-        if (mine != null) Text(euros(mine), style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+        Expanded(child: Text(t('Valor estimado', 'Estimated value') + (p.mint.isEmpty ? '' : ' · ${p.mint}'), style: Theme.of(context).textTheme.titleMedium)),
+        if (mine != null) Text(euros(mine), style: Theme.of(context).textTheme.titleLarge),
       ]),
       if (price != null) ...[
         if (price.byGrade.isEmpty) Text(t('Numista aún no tiene precio para esta moneda.', 'Numista has no price for this coin yet.')),
-        for (final g in price.shown) if (price.byGrade[g] case final v?) Padding(padding: const EdgeInsets.only(top: 4), child: Row(children: [Expanded(child: Text(_grade(g))), Text(euros(v))])),
-        const SizedBox(height: 6),
+        for (final g in price.shown) if (price.byGrade[g] case final v?) Padding(padding: const EdgeInsets.only(top: 8), child: Row(children: [Expanded(child: Text(_grade(g), style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant))), Text(euros(v), style: Theme.of(context).textTheme.titleSmall)])),
+        const SizedBox(height: 12),
         Text('${t('Fuente: Numista', 'Source: Numista')} · N#${price.typeId} · ${price.title}', style: small),
         Text(t('Pedido el ${_day(price.at)}, ${agoOf(price.age)}', 'Asked for on ${_day(price.at)}, ${agoOf(price.age)}'), style: small),
       ],
       if (trouble != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(trouble!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
-      Wrap(children: [
-        TextButton.icon(onPressed: busy ? null : _press, icon: busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.euro), label: Text(price == null ? t('Ver precio', 'Show price') : t('Actualizar precio', 'Refresh price'))),
+      const SizedBox(height: 12),
+      Wrap(spacing: 4, runSpacing: 4, children: [
+        FilledButton.tonalIcon(onPressed: busy ? null : _press, icon: busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.euro_rounded, size: 18), label: Text(price == null ? t('Ver precio', 'Show price') : t('Actualizar precio', 'Refresh price'))),
         if (price != null) TextButton(onPressed: busy ? null : () => s.forgetPrice(p.coin), child: Text(t('No es esta moneda', 'Not this coin'))),
       ]),
     ]));
@@ -663,17 +666,17 @@ class _FriendsViewState extends State<FriendsView> {
 
   @override
   Widget build(BuildContext context) => RefreshIndicator(onRefresh: refresh, child: ListView(padding: _page(context), physics: const AlwaysScrollableScrollPhysics(), children: [
-    if (busy) const LinearProgressIndicator(),
-    _title(context, t('Compartir mi colección', 'Share my collection')), const SizedBox(height: 12),
-    TextField(controller: name, maxLength: 40, onChanged: s.setName, decoration: InputDecoration(border: const OutlineInputBorder(), counterText: '', labelText: t('Tu nombre, como lo verá tu amigo', 'Your name, as your friend will see it'))),
+    PageTitle(t('Amigos', 'Friends')),
+    if (busy) const Padding(padding: EdgeInsets.only(bottom: 12), child: LinearProgressIndicator()),
+    SectionTitle(t('Compartir mi colección', 'Share my collection')),
+    TextField(controller: name, maxLength: 40, onChanged: s.setName, decoration: InputDecoration(counterText: '', labelText: t('Tu nombre, como lo verá tu amigo', 'Your name, as your friend will see it'))),
     const SizedBox(height: 12),
     if (s.myId == null) ...[
       FilledButton.icon(onPressed: s.name.isEmpty || busy ? null : start, icon: const Icon(Icons.share), label: Text(t('Crear mi ID para compartir', 'Create my ID to share'))),
-      const SizedBox(height: 8),
-      Text(t('Quien tenga tu ID verá siempre tu colección al día, sin poder cambiarla.', 'Whoever has your ID always sees your collection up to date, and cannot change it.'), style: Theme.of(context).textTheme.bodySmall),
-    ] else _Box(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
-      Text(t('Mi ID', 'My ID')),
-      SelectableText('${s.myId}', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+      Note(t('Quien tenga tu ID verá siempre tu colección al día, sin poder cambiarla.', 'Whoever has your ID always sees your collection up to date, and cannot change it.')),
+    ] else Box(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+      Text(t('Mi ID', 'My ID'), style: Theme.of(context).textTheme.bodySmall),
+      SelectableText('${s.myId}', style: Theme.of(context).textTheme.titleLarge),
       Text(s.unsent ? t('Hay cambios sin subir: se enviarán en cuanto haya conexión.', 'Some changes are not uploaded yet: they go as soon as there is a connection.') : t('Tus amigos ven tu colección al día.', 'Your friends see your collection up to date.'), style: Theme.of(context).textTheme.bodySmall),
       Wrap(spacing: 8, children: [
         FilledButton.icon(onPressed: () => SharePlus.instance.share(ShareParams(text: t('Mira mi colección de monedas de 2 € en Euromania. Mi ID: ${s.myId}', 'See my 2 euro coin collection in Euromania. My ID: ${s.myId}'), sharePositionOrigin: const Rect.fromLTWH(0, 0, 200, 200))), icon: const Icon(Icons.share), label: Text(t('Enviar mi ID', 'Send my ID'))),
@@ -681,13 +684,12 @@ class _FriendsViewState extends State<FriendsView> {
         TextButton(onPressed: busy ? null : stop, child: Text(t('Dejar de compartir', 'Stop sharing'))),
       ]),
     ])),
-    const Divider(height: 32),
-    _title(context, t('Colecciones de amigos', "Friends' collections")), const SizedBox(height: 8),
-    FilledButton.tonalIcon(onPressed: busy ? null : add, icon: const Icon(Icons.person_add), label: Text(t('Añadir amigo por su ID', 'Add a friend by ID'))),
-    const SizedBox(height: 8),
-    Text(s.friends.isEmpty ? t('Pide a tu amigo su ID y verás aquí sus monedas.', "Ask your friend for their ID and you'll see their coins here.") : t('Desliza hacia abajo para actualizar.', 'Pull down to refresh.'), style: Theme.of(context).textTheme.bodySmall),
-    for (final f in s.friends) Padding(padding: const EdgeInsets.only(top: 8), child: _friend(f)),
-    const Divider(height: 32),
+    const SizedBox(height: gapL),
+    SectionTitle(t('Colecciones de amigos', "Friends' collections")),
+    FilledButton.tonalIcon(onPressed: busy ? null : add, icon: const Icon(Icons.person_add_alt_1_rounded, size: 20), label: Text(t('Añadir amigo por su ID', 'Add a friend by ID'))),
+    Note(s.friends.isEmpty ? t('Pide a tu amigo su ID y verás aquí sus monedas.', "Ask your friend for their ID and you'll see their coins here.") : t('Desliza hacia abajo para actualizar.', 'Pull down to refresh.')),
+    for (final f in s.friends) Padding(padding: const EdgeInsets.only(top: gapS), child: _friend(f)),
+    const SizedBox(height: gapL),
     Text(t('Sin conexión también puedes pasar la colección de hoy en un archivo.', 'Without a connection you can also pass today\'s collection as a file.'), style: Theme.of(context).textTheme.bodySmall),
     Wrap(spacing: 8, children: [TextButton(onPressed: s.name.isEmpty ? null : send, child: Text(t('Enviar archivo', 'Send a file'))), TextButton(onPressed: receive, child: Text(t('Abrir archivo', 'Open a file')))]),
   ]));
@@ -698,11 +700,13 @@ class _FriendsViewState extends State<FriendsView> {
     final give = s.slots.where((x) => x.shown(Show.repeated, s.owned) && x.count(f.pieces) == 0).length;
     final get = s.slots.where((x) => x.shown(Show.repeated, f.pieces) && x.count(s.owned) == 0).length;
     final date = DateFormat.yMMMd(isEnglish ? 'en' : 'es').format(DateTime.fromMillisecondsSinceEpoch(f.sentAt));
-    return _Box(
+    return Box(
       onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => FriendPage(s, f))),
       child: Row(children: [
+        Container(width: 44, height: 44, margin: const EdgeInsets.only(right: 14), alignment: Alignment.center, decoration: BoxDecoration(color: Theme.of(context).colorScheme.primaryContainer, shape: BoxShape.circle),
+          child: ExcludeSemantics(child: Text(f.name.isEmpty ? '?' : f.name.characters.first.toUpperCase(), textScaler: TextScaler.noScaling, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Theme.of(context).colorScheme.onPrimaryContainer)))),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(f.code == null ? '${f.name} · ${t('archivo', 'file')}' : f.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(f.code == null ? '${f.name} · ${t('archivo', 'file')}' : f.name, style: Theme.of(context).textTheme.titleMedium),
           Text('${t('Tiene ${number(p.have)} de ${number(p.total)}', 'Has ${number(p.have)} of ${number(p.total)}')} · $date', style: small),
           Text(t('Puedes darle $give repetidas; te puede dar $get', 'You can give $give spares; they can give you $get'), style: small),
         ])),
@@ -727,7 +731,7 @@ class _FriendPageState extends State<FriendPage> {
     return Scaffold(
       appBar: AppBar(title: Text(t('Colección de ${widget.friend.name}', "${widget.friend.name}'s collection"))),
       body: SafeArea(child: Column(children: [
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Row(spacing: 12, children: [Expanded(child: _bar(p.fraction)), Text('${number(p.have)} / ${number(p.total)}')])),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Row(spacing: 12, children: [Expanded(child: _bar(p.fraction)), Text('${number(p.have)} / ${number(p.total)}', style: Theme.of(context).textTheme.bodySmall)])),
         Expanded(child: Explorer(widget.store, filters, friend: widget.friend)),
       ])),
     );
@@ -784,40 +788,42 @@ class SettingsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListView(padding: _page(context), children: [
-    _title(context, t('Qué cuenta como una moneda', 'What counts as one coin')), const SizedBox(height: 4),
-    RadioGroup<CountBy>(groupValue: store.countBy, onChanged: (v) { if (v != null) store.setCountBy(v); }, child: Column(children: [
+    PageTitle(t('Ajustes', 'Settings')),
+    SectionTitle(t('Qué cuenta como una moneda', 'What counts as one coin')),
+    RadioGroup<CountBy>(groupValue: store.countBy, onChanged: (v) { if (v != null) store.setCountBy(v); }, child: Group(children: [
       RadioListTile(value: CountBy.design, title: Text(t('Por diseño', 'By design')), subtitle: Text(t('Con una basta, sea del año o la ceca que sea.', 'One is enough, whatever its year or mint.'))),
       RadioListTile(value: CountBy.yearAndMint, title: Text(t('Por diseño, año y ceca', 'By design, year and mint')), subtitle: Text(t('Cada año y cada ceca alemana es un hueco distinto.', 'Every year and every German mint is its own gap.'))),
     ])),
-    Text(t('Puedes cambiarlo cuando quieras: no se pierde ninguna moneda.', 'Change it whenever you like: no coin is lost.'), style: Theme.of(context).textTheme.bodySmall),
-    const Divider(height: 32),
-    _title(context, t('Cómo guardar mis monedas', 'How to keep my coins')), const SizedBox(height: 4),
-    RadioGroup<bool>(groupValue: store.profiles, onChanged: (v) { if (v != null) store.setProfiles(v); }, child: Column(children: [
+    Note(t('Puedes cambiarlo cuando quieras: no se pierde ninguna moneda.', 'Change it whenever you like: no coin is lost.')),
+    const SizedBox(height: gapL),
+    SectionTitle(t('Cómo guardar mis monedas', 'How to keep my coins')),
+    RadioGroup<bool>(groupValue: store.profiles, onChanged: (v) { if (v != null) store.setProfiles(v); }, child: Group(children: [
       RadioListTile(value: true, title: Text(t('Una ficha por moneda', 'Details for each coin')), subtitle: Text(t('Cada una con su ID, como «2006 ES #1», su estado, fotos y procedencia.', 'Each with its ID, like "2006 ES #1", its condition, photos and origin.'))),
       RadioListTile(value: false, title: Text(t('Solo la cantidad', 'Only the quantity')), subtitle: Text(t('Botones de más y menos. Para su valor se cuentan como circuladas.', 'Plus and minus buttons. They are valued as circulated.'))),
     ])),
-    Text(t('Puedes cambiarlo cuando quieras: las fichas que ya tengas se conservan.', 'Change it whenever you like: the details you already have are kept.'), style: Theme.of(context).textTheme.bodySmall),
-    const Divider(height: 32),
-    _title(context, t('Qué monedas mostrar', 'Which coins to show')), const SizedBox(height: 4),
-    RadioGroup<Scope>(groupValue: store.visible, onChanged: (v) { if (v != null) store.setVisible(v); }, child: Column(children: [
+    Note(t('Puedes cambiarlo cuando quieras: las fichas que ya tengas se conservan.', 'Change it whenever you like: the details you already have are kept.')),
+    const SizedBox(height: gapL),
+    SectionTitle(t('Qué monedas mostrar', 'Which coins to show')),
+    RadioGroup<Scope>(groupValue: store.visible, onChanged: (v) { if (v != null) store.setVisible(v); }, child: Group(children: [
       RadioListTile(value: Scope.all, title: Text(t('Todas', 'All')), subtitle: Text(t('Con el filtro «Tipo» en Explorar.', 'With the "Type" filter in Explore.'))),
       RadioListTile(value: Scope.commemorative, title: Text(t('Solo conmemorativas', 'Only commemorative'))),
       RadioListTile(value: Scope.ordinary, title: Text(t('Solo corrientes', 'Only ordinary'))),
     ])),
-    Text(t('Las demás se esconden en Explorar, Mi colección y Amigos. Si tienes alguna no se borra, y sigue contando en Analíticas.', 'The rest are hidden in Explore, Collection and Friends. Any you have are not deleted, and still count in Analytics.'), style: Theme.of(context).textTheme.bodySmall),
-    const Divider(height: 32),
-    Row(children: [Flexible(child: _title(context, t('Precios', 'Prices'))), IconButton(tooltip: t('Qué es Numista y cómo conseguir la clave', 'What Numista is and how to get the key'), icon: const Icon(Icons.info_outline), onPressed: () => _numista(context, store))]),
+    Note(t('Las demás se esconden en Explorar, Mi colección y Amigos. Si tienes alguna no se borra, y sigue contando en Analíticas.', 'The rest are hidden in Explore, Collection and Friends. Any you have are not deleted, and still count in Analytics.')),
+    const SizedBox(height: gapL),
+    SectionTitle(t('Precios', 'Prices'), trailing: IconButton(tooltip: t('Qué es Numista y cómo conseguir la clave', 'What Numista is and how to get the key'), icon: const Icon(Icons.info_outline), onPressed: () => _numista(context, store))),
+    Box(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     Text(store.numistaKey.isEmpty ? t('Para ver cuánto vale cada moneda hace falta una clave gratuita de Numista. Te explicamos cómo sacarla.', 'Seeing what each coin is worth takes a free Numista key. Here is how to get it.')
       : t('La clave de Numista está guardada en este móvil.', 'The Numista key is saved on this phone.')),
     const SizedBox(height: 8),
-    Wrap(spacing: 8, children: [
+    Wrap(spacing: 8, runSpacing: 8, children: [
       if (store.numistaKey.isEmpty) FilledButton.icon(onPressed: () => _numista(context, store), icon: const Icon(Icons.auto_stories), label: Text(t('Cómo conseguir la clave', 'How to get the key'))),
       OutlinedButton.icon(onPressed: () => askNumistaKey(context, store), icon: const Icon(Icons.key), label: Text(store.numistaKey.isEmpty ? t('Ya la tengo', 'I have it') : t('Cambiar o quitar la clave', 'Change or remove the key'))),
     ]),
     if (store.numistaKey.isNotEmpty) ...[
       const SizedBox(height: 12),
-      Text(t('Peticiones a Numista este mes: ${number(store.requests)} de ${number(Numista.allowance)}', 'Requests to Numista this month: ${number(store.requests)} of ${number(Numista.allowance)}'), style: const TextStyle(fontWeight: FontWeight.bold)),
-      const SizedBox(height: 6), _bar((store.requests / Numista.allowance).clamp(0, 1).toDouble()), const SizedBox(height: 4),
+      Text(t('Peticiones a Numista este mes: ${number(store.requests)} de ${number(Numista.allowance)}', 'Requests to Numista this month: ${number(store.requests)} of ${number(Numista.allowance)}'), style: Theme.of(context).textTheme.titleSmall),
+      const SizedBox(height: 8), _bar((store.requests / Numista.allowance).clamp(0, 1).toDouble()), const SizedBox(height: 4),
       Text(t('Cuenta las de este móvil y vuelve a cero cada mes.', 'Counts those from this phone and starts again each month.'), style: Theme.of(context).textTheme.bodySmall),
     ],
     if (store.numistaKey.isNotEmpty) ListTile(contentPadding: EdgeInsets.zero, onTap: () => _days(context), trailing: const Icon(Icons.edit),
@@ -827,8 +833,9 @@ class SettingsView extends StatelessWidget {
       title: Text(t('Pedir el precio al abrir una moneda', 'Get the price when opening a coin')),
       subtitle: Text(t('Sin pulsar «Ver precio». Si ya lo tienes, lo renueva cuando toca. Una moneda nueva gasta unas 3 peticiones; renovarla, 1.', 'Without pressing "Show price". If you already have it, it is renewed when due. A new coin uses about 3 requests; renewing it, 1.'))),
     if (store.numistaKey.isNotEmpty) ..._update(context),
-    const Divider(height: 32),
-    _title(context, t('Datos e imágenes', 'Data and pictures')), const SizedBox(height: 8),
+    ])),
+    const SizedBox(height: gapL),
+    SectionTitle(t('Datos e imágenes', 'Data and pictures')),
     Text(t(
       'Conmemorativas: Banco Central Europeo, que ofrece esta información gratis en ecb.europa.eu. Algunos títulos en español son traducción nuestra.\n\nMonedas corrientes: tiradas de Wikipedia (CC BY-SA 4.0). En varios países faltan los años más recientes.\n\nImágenes: Banco Central Europeo, recortadas y con el tono igualado. El diseño de cada cara nacional es de su país emisor. Donde falta la imagen hay una ilustración propia. El gráfico ampliado usa TradingView Lightweight Charts™, © 2025 TradingView, Inc. (tradingview.com). Euromania no tiene relación con el BCE ni con ningún emisor.\n\nCatálogo de diciembre de 2026.',
       'Commemoratives: European Central Bank, which offers this information free of charge at ecb.europa.eu. A few Spanish titles are our translation.\n\nOrdinary coins: mintages from Wikipedia (CC BY-SA 4.0). The latest years are missing for several countries.\n\nPictures: European Central Bank, cropped and colour-matched. The design of each national side belongs to its issuing country. Where there is no picture, the illustration is ours. The expanded chart uses TradingView Lightweight Charts™, © 2025 TradingView, Inc. (tradingview.com). Euromania is not affiliated with the ECB or any issuer.\n\nCatalogue of December 2026.')),

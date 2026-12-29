@@ -75,33 +75,33 @@ class _ItemPageState extends State<ItemPage> {
     final i = s.items[widget.id];
     if (i == null) return const Scaffold();
     final coin = options.firstWhere((p) => p.key == i.piece).coin;
-    Widget title(String text) => Padding(padding: const EdgeInsets.only(top: 20, bottom: 8), child: Text(text, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)));
-    Widget chips(Map<String, String> all, String now, Item Function(Item, String) set) => Wrap(spacing: 8, children: [
+    Widget title(String text) => Padding(padding: const EdgeInsets.fromLTRB(4, 26, 4, 10), child: Text(text, style: Theme.of(context).textTheme.titleMedium));
+    Widget chips(Map<String, String> all, String now, Item Function(Item, String) set) => Wrap(spacing: 8, runSpacing: 4, children: [
       for (final e in all.entries) ChoiceChip(label: Text(e.value), selected: now == e.key, showCheckmark: false, onSelected: (on) => edit((x) => set(x, on ? e.key : '')))]);
     Widget field(TextEditingController c, String label, Item Function(Item, String) set, {int lines = 1}) => Padding(padding: const EdgeInsets.only(top: 12), child: TextField(
       controller: c, minLines: lines, maxLines: lines == 1 ? 1 : 8, textCapitalization: TextCapitalization.sentences, onChanged: (v) => edit((x) => set(x, v.trim())),
-      decoration: InputDecoration(labelText: label, border: const OutlineInputBorder())));
+      decoration: InputDecoration(labelText: label)));
     return Scaffold(
       appBar: AppBar(title: Text(s.nameOf(i)), actions: [IconButton(tooltip: t('Quitar de mi colección', 'Remove from my collection'), onPressed: remove, icon: const Icon(Icons.delete_outline))]),
       body: SafeArea(child: ListView(padding: const EdgeInsets.all(16), children: [
         Row(spacing: 16, children: [
           SizedBox(width: 88, child: CoinArt(coin)),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${flag(coin.cc)} ${countryName(coin.cc)} · ${coin.year}', style: const TextStyle(fontWeight: FontWeight.bold)), Text(coin.title)])),
+            Text('${flag(coin.cc)} ${countryName(coin.cc)} · ${coin.year}', style: Theme.of(context).textTheme.titleMedium), const SizedBox(height: 2), Text(coin.title, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant))])),
         ]),
         if (options.length > 1) ...[
           title(coin.mints.isEmpty ? t('Año', 'Year') : coin.commemorative ? t('Ceca', 'Mint') : t('Año y ceca', 'Year and mint')),
-          DropdownButtonFormField<String>(initialValue: i.piece, isExpanded: true, decoration: const InputDecoration(border: OutlineInputBorder()),
+          DropdownButtonFormField<String>(initialValue: i.piece, isExpanded: true, 
             items: [for (final p in options) DropdownMenuItem(value: p.key, child: Text([if (!coin.commemorative) '${p.coin.year}', if (p.mint.isNotEmpty) mintName(p.mint)].join(' · ')))],
             onChanged: (v) { if (v != null) s.changePiece(widget.id, v); }),
         ],
         title(t('Estado', 'Condition')), chips(grades, i.grade, (x, v) => x.copyWith(grade: v)),
         title(t('Mis fotos', 'My photos')),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final p in i.photos) Semantics(button: true, label: t('Ver foto', 'View photo'), child: InkWell(onTap: () => open(p), child: ClipRRect(borderRadius: BorderRadius.circular(12),
+          for (final p in i.photos) Semantics(button: true, label: t('Ver foto', 'View photo'), child: InkWell(onTap: () => open(p), child: ClipRRect(borderRadius: BorderRadius.circular(18),
             child: Image.file(s.photo(p), width: 96, height: 96, fit: BoxFit.cover, cacheWidth: 300, errorBuilder: (_, _, _) => const SizedBox.square(dimension: 96, child: Icon(Icons.broken_image)))))),
-          SizedBox.square(dimension: 96, child: OutlinedButton(style: OutlinedButton.styleFrom(padding: EdgeInsets.zero, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-            onPressed: addPhotos, child: Icon(Icons.add_a_photo, semanticLabel: t('Añadir fotos', 'Add photos')))),
+          SizedBox.square(dimension: 96, child: OutlinedButton(style: OutlinedButton.styleFrom(padding: EdgeInsets.zero, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
+            onPressed: addPhotos, child: Icon(Icons.add_a_photo_outlined, semanticLabel: t('Añadir fotos', 'Add photos')))),
         ]),
         title(t('Cómo la conseguí', 'How I got it')), chips(hows, i.how, (x, v) => x.copyWith(how: v)),
         field(from, t('¿Quién me la dio o vendió?', 'Who gave or sold it to me?'), (x, v) => x.copyWith(from: v)),

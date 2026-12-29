@@ -53,12 +53,12 @@ class NumistaPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context), text = theme.textTheme, colors = theme.colorScheme;
-    Widget title(String s) => Padding(padding: const EdgeInsets.only(top: 24, bottom: 8), child: Text(s, style: text.titleLarge?.copyWith(fontWeight: FontWeight.bold)));
+    Widget title(String s) => Padding(padding: const EdgeInsets.only(top: 24, bottom: 8), child: Text(s, style: text.titleLarge));
     Widget box(Widget child, [Color? color]) => Container(width: double.infinity, padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: color ?? colors.surfaceContainer, borderRadius: BorderRadius.circular(16)), child: child);
     Widget step(int n, String name, String how, {String? button, IconData icon = Icons.open_in_new, VoidCallback? go, bool main = false}) => Padding(padding: const EdgeInsets.only(bottom: 8), child: box(Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
       CircleAvatar(radius: 14, backgroundColor: colors.primary, child: Text('$n', textScaler: TextScaler.noScaling, style: TextStyle(color: colors.onPrimary, fontSize: 14, fontWeight: FontWeight.bold))),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
-        Text(name, style: text.titleMedium?.copyWith(fontWeight: FontWeight.bold)), Text(how),
+        Text(name, style: text.titleMedium), Text(how),
         if (button != null) main ? FilledButton.icon(onPressed: go, icon: Icon(icon), label: Text(button)) : OutlinedButton.icon(onPressed: go, icon: Icon(icon, size: 18), label: Text(button)),
       ])),
     ])));

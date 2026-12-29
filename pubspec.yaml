@@ -38,3 +38,8 @@ flutter:
     - assets/europe.json
     - assets/coins/
     - assets/chart/
+    - assets/fonts/OFL.txt
+  fonts:
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/Manrope.ttf

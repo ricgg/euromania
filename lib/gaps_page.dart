@@ -53,7 +53,7 @@ class _GapsPageState extends State<GapsPage> {
     return Padding(padding: const EdgeInsets.only(top: 8), child: Material(color: colors.surfaceContainer, borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias, child: Padding(padding: const EdgeInsets.all(12), child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
       SizedBox(width: 56, child: CoinArt(c)),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('${flag(c.cc)} ${s.profiles ? s.nameOf(i) : piece.code}', style: const TextStyle(fontWeight: FontWeight.bold)),
+        Text('${flag(c.cc)} ${s.profiles ? s.nameOf(i) : piece.code}', style: Theme.of(context).textTheme.titleSmall),
         Text(c.title, maxLines: 2, overflow: TextOverflow.ellipsis),
         Text(gaps.map(gapName).join(' · '), style: Theme.of(context).textTheme.bodySmall),
         Wrap(spacing: 8, children: [
