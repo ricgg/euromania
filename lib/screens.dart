@@ -38,6 +38,9 @@ class Filters {
 String scopeName(Scope s) => switch (s) { Scope.all => t('Todas', 'All'), Scope.commemorative => t('Conmemorativas', 'Commemorative'), Scope.ordinary => t('Corrientes', 'Ordinary') };
 String showName(Show s, {bool friend = false}) => switch (s) { Show.all => t('Todas', 'All'), Show.owned => friend ? t('Tiene', 'Owned') : t('Tengo', 'Owned'), Show.missing => friend ? t('Le faltan', 'Missing') : t('Me faltan', 'Missing'), Show.repeated => t('Repetidas', 'Repeated') };
 
+String daysOf(int n) => n == 1 ? t('1 día', '1 day') : t('$n días', '$n days');
+String agoOf(int n) => n <= 0 ? t('hoy', 'today') : t('hace ${daysOf(n)}', '${daysOf(n)} ago');
+
 Color rarityColor(Rarity r) => switch (r) {
   Rarity.veryRare => const Color(0xFF7B3FA0), Rarity.rare => const Color(0xFFC0392B), Rarity.scarce => const Color(0xFFD9822B),
   Rarity.uncommon => const Color(0xFF2E7DB5), Rarity.common => const Color(0xFF7A8594),
@@ -456,6 +459,22 @@ class _PriceBoxState extends State<PriceBox> {
     if (widget.store.wantsPrice(widget.piece)) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) _load(auto: true); });
   }
 
+  /// By hand, a price that is not due yet asks first.
+  Future<void> _press() async {
+    final s = widget.store, price = s.prices[widget.piece.key];
+    if (price != null && !s.isStale(widget.piece)) {
+      final yes = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+        icon: const Icon(Icons.schedule), title: Text(t('Este precio es reciente', 'This price is recent')),
+        content: Text(t('Se pidió el ${_day(price.at)}, ${agoOf(price.age)}. Tienes puesto renovarlos cada ${daysOf(s.refreshDays)}.\n\n¿Seguro que quieres gastar otra petición? Llevas ${number(s.requests)} de ${number(Numista.allowance)} este mes.',
+          'It was asked for on ${_day(price.at)}, ${agoOf(price.age)}. You renew them every ${daysOf(s.refreshDays)}.\n\nAre you sure you want to use another request? You have used ${number(s.requests)} of ${number(Numista.allowance)} this month.')),
+        actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('Cancelar', 'Cancel'))), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(t('Pedir otra vez', 'Ask again')))]));
+      if (yes != true || !mounted) return;
+    }
+    await _load();
+  }
+
+  static String _day(DateTime d) => DateFormat.yMMMd(isEnglish ? 'en' : 'es').format(d);
+
   /// Unasked, it does not interrupt with a question: it says there is one.
   Future<void> _load({bool auto = false}) async {
     setState(() { busy = true; trouble = null; });
@@ -482,11 +501,12 @@ class _PriceBoxState extends State<PriceBox> {
         if (price.byGrade.isEmpty) Text(t('Numista aún no tiene precio para esta moneda.', 'Numista has no price for this coin yet.')),
         for (final g in price.shown) if (price.byGrade[g] case final v?) Padding(padding: const EdgeInsets.only(top: 4), child: Row(children: [Expanded(child: Text(_grade(g))), Text(euros(v))])),
         const SizedBox(height: 6),
-        Text('${t('Fuente: Numista', 'Source: Numista')} · N#${price.typeId} · ${price.title} · ${DateFormat.yMMMd(isEnglish ? 'en' : 'es').format(price.at)}', style: small),
+        Text('${t('Fuente: Numista', 'Source: Numista')} · N#${price.typeId} · ${price.title}', style: small),
+        Text(t('Pedido el ${_day(price.at)}, ${agoOf(price.age)}', 'Asked for on ${_day(price.at)}, ${agoOf(price.age)}'), style: small),
       ],
       if (trouble != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(trouble!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
       Wrap(children: [
-        TextButton.icon(onPressed: busy ? null : _load, icon: busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.euro), label: Text(price == null ? t('Ver precio', 'Show price') : t('Actualizar precio', 'Refresh price'))),
+        TextButton.icon(onPressed: busy ? null : _press, icon: busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.euro), label: Text(price == null ? t('Ver precio', 'Show price') : t('Actualizar precio', 'Refresh price'))),
         if (price != null) TextButton(onPressed: busy ? null : () => s.forgetPrice(p.coin), child: Text(t('No es esta moneda', 'Not this coin'))),
       ]),
     ]));
@@ -669,7 +689,7 @@ class SettingsView extends StatelessWidget {
         const SizedBox(height: 4),
         Text(due.isEmpty ? t('Los precios de tu colección están al día.', 'The prices of your collection are up to date.')
           : store.updatePending ? t('Quedan ${due.length}: siguen solos cuando abras la app otro día.', '${due.length} left: they go on by themselves when you open the app another day.')
-          : t('${due.length} sin precio o con más de 15 días.', '${due.length} without a price or older than 15 days.'), style: small),
+          : t('${due.length} sin precio o con uno de ${daysOf(store.refreshDays)} o más.', '${due.length} without a price or with one ${daysOf(store.refreshDays)} old or more.'), style: small),
       ],
       if (store.unplaced.isNotEmpty) Text(t('${store.unplaced.length} no se han podido identificar solas: ábrelas y pulsa «Ver precio».', '${store.unplaced.length} could not be identified: open them and press "Show price".'), style: small),
     ];
@@ -686,6 +706,17 @@ class SettingsView extends StatelessWidget {
     if (!first || !await ask(Icons.help_outline, t('¿Seguro?', 'Are you sure?'), t('Las peticiones gastadas no se recuperan hasta el mes que viene.', 'Requests used do not come back until next month.'), t('Sí, actualizar', 'Yes, update'))) return;
     final problem = await store.updateCollection();
     if (problem != null) messenger.showSnackBar(SnackBar(content: Text(problem.message)));
+  }
+
+  Future<void> _days(BuildContext context) async {
+    final field = TextEditingController(text: '${store.refreshDays}')..selection = TextSelection(baseOffset: 0, extentOffset: '${store.refreshDays}'.length);
+    int? read() { final n = int.tryParse(field.text); return n != null && n >= 1 && n <= Store.maxRefreshDays ? n : null; }
+    final v = await showDialog<int>(context: context, builder: (c) => StatefulBuilder(builder: (c, redraw) => AlertDialog(
+      title: Text(t('Días hasta renovar un precio', 'Days until a price is renewed')),
+      content: TextField(controller: field, autofocus: true, keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly], onChanged: (_) => redraw(() {}),
+        decoration: InputDecoration(suffixText: t('días', 'days'), helperText: t('De 1 a ${Store.maxRefreshDays}. Con menos días se gastan más peticiones.', 'From 1 to ${Store.maxRefreshDays}. Fewer days use more requests.'), helperMaxLines: 3)),
+      actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text(t('Cancelar', 'Cancel'))), TextButton(onPressed: read() == null ? null : () => Navigator.pop(c, read()), child: Text(t('Guardar', 'Save')))])));
+    if (v != null) await store.setRefreshDays(v);
   }
 
   Future<void> _key(BuildContext context) async {
@@ -721,9 +752,12 @@ class SettingsView extends StatelessWidget {
       const SizedBox(height: 6), _bar((store.requests / Numista.allowance).clamp(0, 1).toDouble()), const SizedBox(height: 4),
       Text(t('Cuenta las de este móvil y vuelve a cero cada mes.', 'Counts those from this phone and starts again each month.'), style: Theme.of(context).textTheme.bodySmall),
     ],
+    if (store.numistaKey.isNotEmpty) ListTile(contentPadding: EdgeInsets.zero, onTap: () => _days(context), trailing: const Icon(Icons.edit),
+      title: Text(t('Renovar los precios cada ${daysOf(store.refreshDays)}', 'Renew prices every ${daysOf(store.refreshDays)}')),
+      subtitle: Text(t('Un precio más reciente no se vuelve a pedir sin avisarte.', 'A newer price is not asked for again without telling you.'))),
     SwitchListTile(contentPadding: EdgeInsets.zero, value: store.autoPrice, onChanged: store.numistaKey.isEmpty ? null : store.setAutoPrice,
       title: Text(t('Pedir el precio al abrir una moneda', 'Get the price when opening a coin')),
-      subtitle: Text(t('Sin pulsar «Ver precio». Si ya lo tienes, lo renueva cuando pasa de 15 días. Una moneda nueva gasta unas 3 peticiones; renovarla, 1.', 'Without pressing "Show price". If you already have it, it is renewed after 15 days. A new coin uses about 3 requests; renewing it, 1.'))),
+      subtitle: Text(t('Sin pulsar «Ver precio». Si ya lo tienes, lo renueva cuando toca. Una moneda nueva gasta unas 3 peticiones; renovarla, 1.', 'Without pressing "Show price". If you already have it, it is renewed when due. A new coin uses about 3 requests; renewing it, 1.'))),
     if (store.numistaKey.isNotEmpty) ..._update(context),
     const Divider(height: 32),
     _title(context, t('Datos e imágenes', 'Data and pictures')), const SizedBox(height: 8),

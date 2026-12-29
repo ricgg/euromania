@@ -21,6 +21,10 @@ class MemoryStore extends Store {
   @override
   bool get unsent => false;
   @override
+  int refreshDays = 15;
+  @override
+  Future<void> setRefreshDays(int v) async { refreshDays = v; notifyListeners(); }
+  @override
   int requests = 0;
   @override
   int requestsToday = 0;
@@ -232,6 +236,28 @@ void main() {
       final by = await tops(['Muy rara  ·  2', 'Común  ·  2']); expect(by, [...by]..sort());
       expect(find.text('7.000 fabricadas'), findsNWidgets(2));
     }
+  });
+
+  testWidgets('the days are the collector\'s to choose, and a recent price asks before spending a request', (tester) async {
+    final s = await pump(tester), slot = s.slots.firstWhere((x) => x.coin.commemorative && x.coin.mints.isEmpty);
+    s.numistaKey = 'k'; await s.save(Item('1', slot.key, 1)); s.prices[slot.key] = Price(1, 'a', {'unc': 5}, DateTime.now().subtract(const Duration(days: 4)));
+    expect(s.due, isEmpty);
+    Future<void> press(Finder f) async { await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }
+    Future<void> open() async { await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: DetailPage(s, slot, null))); await tester.pumpAndSettle(); await tester.scrollUntilVisible(find.text('Actualizar precio'), 100, scrollable: find.byType(Scrollable).first); }
+    await open(); expect(find.textContaining('hace 4 días'), findsOneWidget);
+    await press(find.text('Actualizar precio')); expect(find.textContaining('cada 15 días'), findsOneWidget);
+    await press(find.text('Cancelar')); expect(s.asked, isEmpty);
+    await press(find.text('Actualizar precio')); await press(find.text('Pedir otra vez')); expect(s.asked.length, 1);
+    s.prices[slot.key] = Price(1, 'a', {'unc': 5}, DateTime.now().subtract(const Duration(days: 4)));
+
+    await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: Home(s))); await tester.pumpAndSettle();
+    await tester.tap(find.text('Ajustes')); await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Renovar los precios cada 15 días'), 100, scrollable: find.byType(Scrollable).last);
+    await press(find.text('Renovar los precios cada 15 días'));
+    for (final bad in ['', '0', '366']) { await tester.enterText(find.byType(TextField).last, bad); await tester.pumpAndSettle(); await tester.tap(find.text('Guardar')); await tester.pumpAndSettle(); expect(s.refreshDays, 15); }
+    await tester.enterText(find.byType(TextField).last, '4'); await tester.pumpAndSettle(); await press(find.text('Guardar'));
+    expect(find.text('Renovar los precios cada 4 días'), findsOneWidget); expect(s.due.length, 1);
+    await open(); await press(find.text('Actualizar precio')); expect(s.asked.length, 2, reason: 'it is due, so no question');
   });
 
   testWidgets('one button clears every filter', (tester) async {

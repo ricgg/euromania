@@ -16,7 +16,12 @@ class Price {
   final Map<String, double> byGrade;
   final DateTime at;
 
-  bool get old => DateTime.now().difference(at).inDays >= 15;
+  /// Days on the calendar since it was asked for: 0 is today.
+  int get age {
+    final now = DateTime.now();
+    // In UTC every day has 24 hours; here two of them do not.
+    return DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(at.year, at.month, at.day)).inDays;
+  }
 
   static const grades = ['g', 'vg', 'f', 'vf', 'xf', 'au', 'unc'];
 

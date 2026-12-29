@@ -176,14 +176,22 @@ class Store extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// After how many days a price is stale. Up to the collector.
+  int get refreshDays => _prefs.getInt('refreshDays') ?? 15;
+  static const maxRefreshDays = 365;
+  Future<void> setRefreshDays(int v) async { await _prefs.setInt('refreshDays', v.clamp(1, maxRefreshDays)); _asked.clear(); notifyListeners(); }
+
+  /// Whether a price is missing or has reached those days.
+  bool isStale(Piece p) => (prices[p.key]?.age ?? refreshDays) >= refreshDays;
+
   /// Whether opening a coin asks for its price. Off at first: each coin uses up some of the monthly allowance.
   bool get autoPrice => _prefs.getBool('autoPrice') ?? false;
   Future<void> setAutoPrice(bool v) async { await _prefs.setBool('autoPrice', v); _asked.clear(); notifyListeners(); }
 
   final _asked = <String>{};
 
-  /// Whether to ask now, on opening the coin: only what is missing or 15 days old, and once each time the app runs.
-  bool wantsPrice(Piece p) => autoPrice && numistaKey.isNotEmpty && (prices[p.key]?.old ?? true) && _asked.add(p.key);
+  /// Whether to ask now, on opening the coin: only what is missing or stale, and once each time the app runs.
+  bool wantsPrice(Piece p) => autoPrice && numistaKey.isNotEmpty && isStale(p) && _asked.add(p.key);
 
   /// Coins whose match the collector turned down: from then on they are asked, never guessed.
   final _doubted = <String>{};
@@ -250,8 +258,8 @@ class Store extends ChangeNotifier {
   /// Those Numista did not place by itself. They wait for the collector to open them.
   final unplaced = <String>{};
 
-  /// My coins without a price or with one 15 days old.
-  List<Piece> get due => [for (final p in piecesOf(coins)) if (owned.containsKey(p.key) && !unplaced.contains(p.key) && (prices[p.key]?.old ?? true)) p];
+  /// My coins without a price or with a stale one.
+  List<Piece> get due => [for (final p in piecesOf(coins)) if (owned.containsKey(p.key) && !unplaced.contains(p.key) && isStale(p)) p];
 
   /// Roughly what it takes, so the collector can decide.
   int cost(List<Piece> l) => l.fold(0, (n, p) => n + (prices[p.key]?.issueId != null ? 1 : 3));
@@ -276,7 +284,7 @@ class Store extends ChangeNotifier {
         if (!updating || requestsToday >= perDay || requests >= Numista.allowance - reserve) break;
         try {
           await loadPrice(p, (_) async => null);
-          if (prices[p.key]?.old ?? true) unplaced.add(p.key);
+          if (isStale(p)) unplaced.add(p.key);
         } on PriceException catch (e) {
           if (e.trouble != Trouble.notFound && e.trouble != Trouble.unexpected) { problem = e; break; }
           unplaced.add(p.key);
