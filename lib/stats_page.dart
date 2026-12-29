@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'coin_art.dart';
 import 'domain.dart';
+import 'europe_map.dart';
 import 'full_chart_page.dart';
 import 'gaps_page.dart';
 import 'item_page.dart';
@@ -56,7 +57,8 @@ class _StatsPageState extends State<StatsPage> {
       final spans = spansFor(history.first.day, now), span = spans.contains(picked) ? picked : spans.last;
       final points = since(history, startOf(span, now)), buckets = additions(items, span, now), without = s.worth.without;
       final recent = items.where(isDated).toList()..sort((a, b) => b.added - a.added);
-      final undated = items.length - recent.length;
+      final undated = items.length - recent.length, byCountry = <String, int>{};
+      for (final i in items) { if (s.pieceOf(i.piece) case final p?) byCountry.update(p.coin.cc, (n) => n + 1, ifAbsent: () => 1); }
       Widget title(String a, [String? b]) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(a, style: text.titleMedium?.copyWith(fontWeight: FontWeight.bold)), if (b != null) Text(b, style: text.bodySmall)]);
       Widget tile(String label, String value, String note, [Color? key]) => _Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(spacing: 6, children: [if (key != null) _Key(key), Flexible(child: Text(label, style: text.bodySmall))]),
@@ -87,6 +89,11 @@ class _StatsPageState extends State<StatsPage> {
         _Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
           title(t('Monedas añadidas', 'Coins added'), switch (buckets.firstOrNull?.unit) { Unit.day => t('Por día', 'By day'), Unit.year => t('Por año', 'By year'), _ => t('Por mes', 'By month') }),
           if (buckets.isEmpty) Text(t('Tus monedas son de antes de que la app apuntara la fecha.', 'Your coins are from before the app noted the date.')) else _AddedChart(buckets, key: ValueKey(span)),
+        ])),
+        const SizedBox(height: 8),
+        _Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+          title(t('Mis monedas por país', 'My coins by country'), t('Toca un país para ver cuántas tienes', 'Touch a country to see how many you have')),
+          EuropeMap(s.europe, byCountry, (cc) { final p = Progress.of(s.slots.where((x) => x.coin.cc == cc), s.owned); return t('${number(p.have)} de ${number(p.total)} distintas', '${number(p.have)} of ${number(p.total)} different'); }),
         ])),
         const SizedBox(height: 16),
         title(t('Cuándo las añadí', 'When I added them')),
@@ -119,12 +126,12 @@ class _Panel extends StatelessWidget {
   Widget build(BuildContext context) => Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainer, borderRadius: BorderRadius.circular(16)), child: child);
 }
 
-/// The short stroke that says which line is which.
+/// The dot that says which line is which.
 class _Key extends StatelessWidget {
   const _Key(this.color);
   final Color color;
   @override
-  Widget build(BuildContext context) => Container(width: 14, height: 3, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)));
+  Widget build(BuildContext context) => Container(width: 10, height: 10, decoration: BoxDecoration(color: color, shape: BoxShape.circle));
 }
 
 /// A bare chip, boxed when picked and faint when there is no history for it, as in Eraria.

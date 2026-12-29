@@ -13,6 +13,7 @@ import 'package:sqflite/sqflite.dart';
 
 import 'coin_art.dart';
 import 'domain.dart';
+import 'europe_map.dart';
 import 'items.dart';
 import 'live.dart';
 import 'prices.dart';
@@ -54,6 +55,9 @@ class Store extends ChangeNotifier {
 
   CountBy get countBy => CountBy.values.asNameMap()[_prefs.getString('countBy')] ?? CountBy.yearAndMint;
   String get name => _prefs.getString('name') ?? '';
+  /// The map of the analytics.
+  late final Europe europe;
+
   /// The kind of coins the app shows, for those who collect only one. The others are out of the album, but any I hold are kept and still count in the analytics.
   Scope get visible => Scope.values.asNameMap()[_prefs.getString('visible')] ?? Scope.all;
   Future<void> setVisible(Scope v) async { await _prefs.setString('visible', v.name); _fill(); notifyListeners(); }
@@ -70,6 +74,7 @@ class Store extends ChangeNotifier {
     _photos = await Directory('${(await getApplicationDocumentsDirectory()).path}/photos').create(recursive: true);
     _db = await openDatabase('euromania.db', version: dbVersion, onCreate: (db, v) => migrate(db, 0, v), onUpgrade: migrate);
     coins = await compute(parseCatalogue, await rootBundle.loadString('assets/catalogue.json', cache: false));
+    europe = Europe.parse(await rootBundle.loadString('assets/europe.json', cache: false));
     pictures = {for (final a in (await AssetManifest.loadFromAssetBundle(rootBundle)).listAssets()) if (a.startsWith('assets/coins/') && a.endsWith('.webp')) a};
     items = {for (final r in await _db.query('item', orderBy: 'added')) r['id'] as String: Item.fromRow(r)};
     prices = {for (final r in await _db.query('price')) r['piece'] as String: Price(r['typeId'] as int, r['title'] as String,

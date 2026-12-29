@@ -10,7 +10,7 @@ App para coleccionistas de monedas de 2 €, para Android y iPhone. En español 
 - **Rareza:** cinco clases según la tirada, con su explicación, un filtro y las más raras primero.
 - **Precios:** valor estimado por estado, de Numista, con la clave gratuita de cada uno (2.000 consultas al mes, con su contador). Se puede pedir solo al abrir una moneda y poner al día la colección entera, repartida por días, y un enlace a las ventas cerradas en eBay.
 - **Mi colección:** por país, por año, por valor o por rareza, cuántas te faltan y cuáles tienes repetidas. Cada moneda tiene su ficha: estado, ceca, fotos, cómo la conseguiste, de quién, cuándo, dónde y notas.
-- **Analíticas:** valor facial (2 € por moneda) y potencial (los precios de Numista según el estado) a lo largo del tiempo, y cuándo se añadió cada una. El gráfico se amplía con TradingView Lightweight Charts™: regla, líneas, rectángulos, imán y medias móviles.
+- **Analíticas:** valor facial (2 € por moneda) y potencial (los precios de Numista según el estado) a lo largo del tiempo, cuándo se añadió cada una y un mapa de Europa con las que hay de cada país. El gráfico se amplía con TradingView Lightweight Charts™: regla, líneas, rectángulos, imán y medias móviles.
 - **Qué cuenta como una moneda:** cada usuario elige entre contar por diseño, o por diseño, año y ceca. Cambiarlo no pierde nada.
 - **Amigos:** cada uno crea su ID y lo pasa a quien quiera; con él se ve su colección siempre al día, sin poder tocarla, y la app dice qué repetidas os podéis cambiar. También se puede pasar en un archivo.
 
@@ -34,6 +34,7 @@ Los datos se guardan en el móvil. Solo si el usuario comparte, su nombre, sus m
 
 - **Conmemorativas:** [Banco Central Europeo](https://www.ecb.europa.eu/euro/coins/comm/html/index.en.html), que pide citar la fuente y no alterar la información. El tema del dibujo y unos pocos títulos en español son nuestros.
 - **Corrientes:** tiradas de las páginas de Wikipedia sobre las monedas de cada país (CC BY-SA 4.0). Están incompletas: Alemania llega a 2016, Grecia a 2012, Luxemburgo a 2018 y San Marino a 2019; los demás, a entre 2020 y 2026.
+- **Mapa:** [Natural Earth](https://www.naturalearthdata.com), de dominio público. Lo prepara `tools/build_map.py`.
 - **Imágenes:** las del BCE, recortadas y con el mismo tono. **No están en Git y no se pueden publicar todavía:** cada cara nacional tiene derechos de su país emisor y muchos exigen permiso. Se descargan con `tools/fetch_pictures.py`; sin ellas, la app dibuja una ilustración propia.
 - **Antes de Google Play o App Store:** conseguir los permisos, o dejar solo las imágenes de los países que lo autoricen. Los contactos están en el [documento de la Comisión Europea](https://economy-finance.ec.europa.eu/euro/euro-coins-and-notes/copyright-and-reproduction-rules-euro-coins-and-notes_en).
 - **Numista:** solo para los precios. Guardarlos en el móvil vale únicamente mientras la app sea personal. **Antes de publicarla** hay que dejar de guardarlos y poner la clave en un servidor ([condiciones](https://en.numista.com/api/license.php)).

@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:euromania/domain.dart';
+import 'package:euromania/europe_map.dart';
 import 'package:euromania/full_chart_page.dart';
 import 'package:euromania/items.dart';
 import 'package:euromania/stats.dart';
@@ -55,6 +59,13 @@ void main() {
     final input = chartInput(valueHistory(items, log, now), Span.month, title: 'x', drawings: '[]', dark: true), points = input['points']! as List;
     expect(points.first, {'time': DateTime.utc(2027, 1, 4).millisecondsSinceEpoch ~/ 1000, 'value': 0.0, 'face': 0.0});
     expect(points.every((p) => p['time'] % 86400 == 0), isTrue); expect((input['range'], input['theme']), ('1M', 'dark'));
+  });
+
+  test('the map has every country, and its classes leave no count out', () {
+    final e = Europe.parse(File('assets/europe.json').readAsStringSync());
+    expect({...e.shapes.keys, ...e.dots.keys}.containsAll(countryCodes), isTrue); expect(countryCodes.length, 25);
+    expect(classesOf(0), isEmpty); expect(classesOf(1), [(1, 1)]); expect(classesOf(3), [(1, 1), (2, 2), (3, 3)]); expect(classesOf(40), [(1, 3), (4, 5), (6, 10), (11, 20), (21, 40)]);
+    for (var n = 1; n < 300; n++) { final c = classesOf(n); expect(c.last.$2, n); expect(c.every((x) => x.$1 <= x.$2), isTrue, reason: '$n'); }
   });
 
   test('axis steps are round', () {

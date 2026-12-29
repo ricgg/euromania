@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:euromania/domain.dart';
+import 'package:euromania/europe_map.dart';
 import 'package:euromania/item_page.dart';
 import 'package:euromania/items.dart';
 import 'package:euromania/prices.dart';
@@ -13,7 +14,7 @@ import 'package:material_ui/material_ui.dart';
 
 /// The real catalogue, with nothing written to disk.
 class MemoryStore extends Store {
-  MemoryStore(this.countBy) { coins = parseCatalogue(File('assets/catalogue.json').readAsStringSync()); slots = slotsOf(coins, countBy); }
+  MemoryStore(this.countBy) { europe = Europe.parse(File('assets/europe.json').readAsStringSync()); coins = parseCatalogue(File('assets/catalogue.json').readAsStringSync()); slots = slotsOf(coins, countBy); }
   @override
   CountBy countBy;
   @override
@@ -289,6 +290,24 @@ void main() {
     await tab('Explorar'); expect(find.text('Tipo'), findsNothing); expect(find.text('Corrientes'), findsNothing); expect(find.text('Borrar filtros'), findsNothing); expect(find.textContaining('2026  ·'), findsOneWidget);
     await tab('Mi colección'); expect(find.text('Corrientes'), findsNothing); expect(find.text('0 / ${number(s.slots.length)}'), findsOneWidget);
     await s.setVisible(Scope.all); await tester.pumpAndSettle(); expect(s.slots.length, all); expect(find.text('Corrientes'), findsOneWidget);
+  });
+
+  testWidgets('the map says how many coins there are of the country that is touched', (tester) async {
+    for (final scale in [1.6, 1.0]) {
+      final s = await pump(tester, scale: scale), p = piecesOf(s.coins).toList();
+      s.items = {for (final (i, cc) in ['ES', 'ES', 'MC'].indexed) '$i': Item('$i', p.where((x) => x.coin.cc == cc).elementAt(i).key, 1)};
+      await s.save(s.items['0']!);
+      await tester.pumpWidget(MaterialApp(key: UniqueKey(), home: StatsPage(s))); await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.byType(EuropeMap), 300, scrollable: find.byType(Scrollable).first); await tester.pumpAndSettle();
+      expect(find.text('2 de 25 países'), findsOneWidget);
+      final map = find.byWidgetPredicate((w) => w is CustomPaint && w.painter.runtimeType.toString() == '_MapPainter');
+      await tester.ensureVisible(map); await tester.pumpAndSettle();
+      Future<void> touch(double x, double y) async { final r = tester.getRect(map); await tester.tapAt(r.topLeft + Offset(x, y) * (r.width / 1000)); await tester.pumpAndSettle(); }
+      await touch(170, 820); expect(find.textContaining('España · 2 monedas'), findsOneWidget);
+      await touch(400, 745); expect(find.textContaining('Mónaco · 1 moneda'), findsOneWidget);
+      await touch(450, 560); expect(find.textContaining('Alemania · ninguna moneda'), findsOneWidget);
+      await touch(400, 200); expect(find.text('2 de 25 países'), findsOneWidget, reason: 'the sea');
+    }
   });
 
   testWidgets('one button clears every filter', (tester) async {

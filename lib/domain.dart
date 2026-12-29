@@ -177,6 +177,7 @@ const _countries = {
   'PT': ('Portugal', 'Portugal'), 'SI': ('Eslovenia', 'Slovenia'), 'SK': ('Eslovaquia', 'Slovakia'), 'SM': ('San Marino', 'San Marino'),
   'VA': ('Vaticano', 'Vatican City'),
 };
+Iterable<String> get countryCodes => _countries.keys;
 String countryName(String cc) => _countries[cc] == null ? cc : t(_countries[cc]!.$1, _countries[cc]!.$2);
 String mintName(String m) => switch (m) { 'A' => t('A Berlín', 'A Berlin'), 'D' => t('D Múnich', 'D Munich'), 'F' => 'F Stuttgart', 'G' => 'G Karlsruhe', 'J' => t('J Hamburgo', 'J Hamburg'), _ => m };
 String countryNameEn(String cc) => _countries[cc]?.$2 ?? cc;
