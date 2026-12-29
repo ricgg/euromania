@@ -54,6 +54,15 @@ class Store extends ChangeNotifier {
 
   CountBy get countBy => CountBy.values.asNameMap()[_prefs.getString('countBy')] ?? CountBy.yearAndMint;
   String get name => _prefs.getString('name') ?? '';
+  /// The kind of coins the app shows, for those who collect only one. The others are out of the album, but any I hold are kept and still count in the analytics.
+  Scope get visible => Scope.values.asNameMap()[_prefs.getString('visible')] ?? Scope.all;
+  Future<void> setVisible(Scope v) async { await _prefs.setString('visible', v.name); _fill(); notifyListeners(); }
+
+  void _fill() => slots = [for (final s in slotsOf(coins, countBy)) if (s.inScope(visible)) s];
+
+  /// The gap a piece fills, also when its kind is not shown.
+  Slot? slotOf(String piece) => slotsOf(coins, countBy).where((s) => s.pieces.any((p) => p.key == piece)).firstOrNull;
+
   File photo(String file) => File('${_photos.path}/$file');
 
   Future<void> open() async {
@@ -70,7 +79,7 @@ class Store extends ChangeNotifier {
     }
     try { numistaKey = await _secrets.read(key: 'numista') ?? ''; } on PlatformException { numistaKey = ''; }
     await _loadFriends();
-    slots = slotsOf(coins, countBy);
+    _fill();
     _count();
     _live = Live(http.Client(), readToken: () => _secrets.read(key: 'live'), writeToken: (v) => _secrets.write(key: 'live', value: v));
     try { myId = ShareId.parse(await _secrets.read(key: 'shareId') ?? ''); } on PlatformException { myId = null; }
@@ -92,7 +101,7 @@ class Store extends ChangeNotifier {
         grades: {for (final e in (jsonDecode(r['grades'] as String) as Map).entries) e.key as String: List<String>.from(e.value)}),
   ];
 
-  Future<void> setCountBy(CountBy v) async { await _prefs.setString('countBy', v.name); slots = slotsOf(coins, v); notifyListeners(); }
+  Future<void> setCountBy(CountBy v) async { await _prefs.setString('countBy', v.name); _fill(); notifyListeners(); }
   Future<void> setName(String v) async { await _prefs.setString('name', v.trim()); _changed(); notifyListeners(); }
 
   /// Every change of an item passes through here.

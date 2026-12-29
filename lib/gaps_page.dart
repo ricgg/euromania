@@ -49,7 +49,7 @@ class _GapsPageState extends State<GapsPage> {
   Widget _card(Item i, Set<Gap> gaps) {
     final s = widget.store, piece = s.pieceOf(i.piece);
     if (piece == null) return const SizedBox();
-    final c = piece.coin, slot = s.slots.where((x) => x.pieces.any((p) => p.key == i.piece)).firstOrNull, colors = Theme.of(context).colorScheme;
+    final c = piece.coin, colors = Theme.of(context).colorScheme;
     return Padding(padding: const EdgeInsets.only(top: 8), child: Material(color: colors.surfaceContainer, borderRadius: BorderRadius.circular(16), clipBehavior: Clip.antiAlias, child: Padding(padding: const EdgeInsets.all(12), child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
       SizedBox(width: 56, child: CoinArt(c)),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -58,7 +58,7 @@ class _GapsPageState extends State<GapsPage> {
         Text(gaps.map(gapName).join(' · '), style: Theme.of(context).textTheme.bodySmall),
         Wrap(spacing: 8, children: [
           if (gaps.contains(Gap.grade)) FilledButton.tonal(onPressed: () => _open(ItemPage(s, i.id)), child: Text(t('Poner estado', 'Set condition'))),
-          if (gaps.contains(Gap.price) && slot != null) FilledButton.tonal(onPressed: () => _open(DetailPage(s, slot, null)), child: Text(t('Pedir precio', 'Get price'))),
+          if (gaps.contains(Gap.price)) FilledButton.tonal(onPressed: () { if (s.slotOf(i.piece) case final slot?) _open(DetailPage(s, slot, null)); }, child: Text(t('Pedir precio', 'Get price'))),
           if (gaps.contains(Gap.unpriced)) TextButton(onPressed: () => _open(ItemPage(s, i.id)), child: Text(t('Ver ficha', 'View details'))),
         ]),
       ])),

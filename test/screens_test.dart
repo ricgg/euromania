@@ -21,6 +21,10 @@ class MemoryStore extends Store {
   @override
   bool get unsent => false;
   @override
+  Scope visible = Scope.all;
+  @override
+  Future<void> setVisible(Scope v) async { visible = v; slots = [for (final s in slotsOf(coins, countBy)) if (s.inScope(v)) s]; notifyListeners(); }
+  @override
   int refreshDays = 15;
   @override
   Future<void> setRefreshDays(int v) async { refreshDays = v; notifyListeners(); }
@@ -271,6 +275,20 @@ void main() {
     await tester.enterText(find.byType(TextField).last, '4'); await tester.pumpAndSettle(); await press(find.text('Guardar'));
     expect(find.text('Renovar los precios cada 4 días'), findsOneWidget); expect(s.due.length, 1);
     await open(); await press(find.text('Actualizar precio')); expect(s.asked.length, 2, reason: 'it is due, so no question');
+  });
+
+  testWidgets('showing one kind hides the other and its filter everywhere, and loses no coin', (tester) async {
+    final s = await pump(tester), all = s.slots.length;
+    final ordinary = s.slots.firstWhere((x) => !x.coin.commemorative && x.coin.cc == 'ES');
+    await s.addItem(ordinary.key); await tester.pumpAndSettle();
+    Future<void> tab(String name) async { await tester.tap(find.text(name).last); await tester.pumpAndSettle(); }
+    Future<void> press(Finder f) async { await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }
+    await press(find.text('Tipo')); await press(find.text('Corrientes').last); expect(find.text('Borrar filtros'), findsOneWidget);
+    await tab('Ajustes'); await tester.scrollUntilVisible(find.text('Solo conmemorativas'), 100, scrollable: find.byType(Scrollable).last); await press(find.text('Solo conmemorativas'));
+    expect(s.slots.length, lessThan(all)); expect(s.slots.every((x) => x.coin.commemorative), isTrue); expect(s.items.length, 1); expect(s.slotOf(ordinary.key), isNotNull);
+    await tab('Explorar'); expect(find.text('Tipo'), findsNothing); expect(find.text('Corrientes'), findsNothing); expect(find.text('Borrar filtros'), findsNothing); expect(find.textContaining('2026  ·'), findsOneWidget);
+    await tab('Mi colección'); expect(find.text('Corrientes'), findsNothing); expect(find.text('0 / ${number(s.slots.length)}'), findsOneWidget);
+    await s.setVisible(Scope.all); await tester.pumpAndSettle(); expect(s.slots.length, all); expect(find.text('Corrientes'), findsOneWidget);
   });
 
   testWidgets('one button clears every filter', (tester) async {

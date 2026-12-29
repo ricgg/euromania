@@ -132,6 +132,8 @@ class _ExplorerState extends State<Explorer> {
   @override
   Widget build(BuildContext context) {
     final s = widget.store, owned = widget.friend?.pieces ?? s.owned, friend = widget.friend != null;
+    // Settled in the settings: there is nothing left to pick here.
+    if (s.visible != Scope.all) f.scope = Scope.all;
     final countries = {for (final x in s.slots) x.coin.cc}.toList()..sort((a, b) => fold(countryName(a)).compareTo(fold(countryName(b))));
     final list = s.slots.where((x) => (f.country == null || x.coin.cc == f.country) && (f.year == null || x.years.last == f.year) && x.inScope(f.scope) && x.shown(f.show, owned) && (f.rarity == null || rarity(x.mintage) == f.rarity) && x.matches(f.query)).toList();
     final byYear = <int, List<Slot>>{};
@@ -163,7 +165,7 @@ class _ExplorerState extends State<Explorer> {
           [(null, t('Todos los países', 'All countries')), for (final c in countries) (c, '${flag(c)}  ${countryName(c)}')], (v) => f.country = v),
         choice<int?>(f.year == null ? t('Año', 'Year') : '${f.year}', f.year != null, [(null, t('Todos los años', 'All years')), for (final y in {for (final x in s.slots) x.years.last}.toList()..sort((a, b) => b - a)) (y, '$y')], (v) => f.year = v),
         choice<Show>(f.show == Show.all ? (friend ? t('Tiene / Faltan', 'Owned / Missing') : t('Tengo / Faltan', 'Owned / Missing')) : showName(f.show, friend: friend), f.show != Show.all, [for (final v in Show.values) (v, showName(v, friend: friend))], (v) => f.show = v),
-        choice<Scope>(f.scope == Scope.all ? t('Tipo', 'Type') : scopeName(f.scope), f.scope != Scope.all, [for (final v in Scope.values) (v, scopeName(v))], (v) => f.scope = v),
+        if (s.visible == Scope.all) choice<Scope>(f.scope == Scope.all ? t('Tipo', 'Type') : scopeName(f.scope), f.scope != Scope.all, [for (final v in Scope.values) (v, scopeName(v))], (v) => f.scope = v),
         choice<Rarity?>(f.rarity == null ? t('Rareza', 'Rarity') : rarityName(f.rarity!), f.rarity != null, [(null, t('Todas', 'All')), for (final r in Rarity.values) (r, '${rarityName(r)}  ·  ${rarityRange(r)}')], (v) => f.rarity = v),
         choice<Order>(f.order == Order.year ? t('Orden: año', 'Order: year') : t('Orden: rareza', 'Order: rarity'), f.order != Order.year, [(Order.year, t('Más recientes primero', 'Newest first')), (Order.rarity, t('Más raras primero', 'Rarest first'))], (v) => f.order = v),
         IconButton(tooltip: t('Qué significa la rareza', 'What rarity means'), icon: const Icon(Icons.info_outline), onPressed: () => showRarityInfo(context, f.rarity)),
@@ -251,12 +253,12 @@ class CollectionView extends StatefulWidget {
 }
 
 class _CollectionViewState extends State<CollectionView> {
-  Scope scope = Scope.commemorative;
+  Scope picked = Scope.commemorative;
   _View view = _View.country;
   @override
   Widget build(BuildContext context) {
     final owned = widget.store.owned, colors = Theme.of(context).colorScheme;
-    final list = widget.store.slots.where((s) => s.inScope(scope)).toList(), total = Progress.of(list, owned);
+    final scope = _scope, list = widget.store.slots.where((s) => s.inScope(scope)).toList(), total = Progress.of(list, owned);
     final repeated = list.where((s) => s.shown(Show.repeated, owned)).length;
     final groups = <String, List<Slot>>{};
     for (final s in list) { (groups[s.coin.cc] ??= []).add(s); }
@@ -271,8 +273,10 @@ class _CollectionViewState extends State<CollectionView> {
       Text('${p.have}/${p.total}'),
     ])));
     return ListView(padding: const EdgeInsets.all(16), children: [
-      Wrap(spacing: 8, children: [for (final s in Scope.values) ChoiceChip(label: Text(scopeName(s)), selected: scope == s, showCheckmark: false, onSelected: (_) => setState(() => scope = s))]),
-      const SizedBox(height: 8),
+      if (widget.store.visible == Scope.all) ...[
+        Wrap(spacing: 8, children: [for (final s in Scope.values) ChoiceChip(label: Text(scopeName(s)), selected: scope == s, showCheckmark: false, onSelected: (_) => setState(() => picked = s))]),
+        const SizedBox(height: 8),
+      ],
       _Box(color: colors.primaryContainer, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('${number(total.have)} / ${number(total.total)}', style: Theme.of(context).textTheme.displaySmall?.copyWith(fontWeight: FontWeight.w900)),
         const SizedBox(height: 12), _bar(total.fraction, height: 8), const SizedBox(height: 8),
@@ -304,8 +308,11 @@ class _CollectionViewState extends State<CollectionView> {
     ]);
   }
 
+  /// What the settings show, or what is picked here when they show everything.
+  Scope get _scope => widget.store.visible == Scope.all ? picked : widget.store.visible;
+
   /// Each coin I hold in this scope, two alike being two.
-  List<(Item, Piece)> get _mine => [for (final i in widget.store.items.values) if (widget.store.pieceOf(i.piece) case final p? when Slot(p.key, [p]).inScope(scope)) (i, p)];
+  List<(Item, Piece)> get _mine => [for (final i in widget.store.items.values) if (widget.store.pieceOf(i.piece) case final p? when Slot(p.key, [p]).inScope(_scope)) (i, p)];
 
   Widget _none() => Padding(padding: const EdgeInsets.all(24), child: Text(t('Aún no tienes monedas aquí.', 'You have no coins here yet.'), textAlign: TextAlign.center));
 
@@ -740,6 +747,14 @@ class SettingsView extends StatelessWidget {
       RadioListTile(value: CountBy.yearAndMint, title: Text(t('Por diseño, año y ceca', 'By design, year and mint')), subtitle: Text(t('Cada año y cada ceca alemana es un hueco distinto.', 'Every year and every German mint is its own gap.'))),
     ])),
     Text(t('Puedes cambiarlo cuando quieras: no se pierde ninguna moneda.', 'Change it whenever you like: no coin is lost.'), style: Theme.of(context).textTheme.bodySmall),
+    const Divider(height: 32),
+    _title(context, t('Qué monedas mostrar', 'Which coins to show')), const SizedBox(height: 4),
+    RadioGroup<Scope>(groupValue: store.visible, onChanged: (v) { if (v != null) store.setVisible(v); }, child: Column(children: [
+      RadioListTile(value: Scope.all, title: Text(t('Todas', 'All')), subtitle: Text(t('Con el filtro «Tipo» en Explorar.', 'With the "Type" filter in Explore.'))),
+      RadioListTile(value: Scope.commemorative, title: Text(t('Solo conmemorativas', 'Only commemorative'))),
+      RadioListTile(value: Scope.ordinary, title: Text(t('Solo corrientes', 'Only ordinary'))),
+    ])),
+    Text(t('Las demás se esconden en Explorar, Mi colección y Amigos. Si tienes alguna no se borra, y sigue contando en Analíticas.', 'The rest are hidden in Explore, Collection and Friends. Any you have are not deleted, and still count in Analytics.'), style: Theme.of(context).textTheme.bodySmall),
     const Divider(height: 32),
     _title(context, t('Precios', 'Prices')), const SizedBox(height: 4),
     Text(store.numistaKey.isEmpty ? t('Pega tu clave gratuita de Numista para ver el valor de cada moneda. Se guarda cifrada en este móvil.', 'Paste your free Numista key to see what each coin is worth. It is kept encrypted on this phone.')
