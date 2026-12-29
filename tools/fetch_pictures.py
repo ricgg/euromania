@@ -3,7 +3,7 @@
 The pictures are not kept in Git: the national sides belong to each issuing country (see README).
 Usage: python tools/fetch_pictures.py <folder for the originals>
 """
-import io, json, os, sys, time, urllib.parse, urllib.request
+import io, json, os, re, sys, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from PIL import Image, ImageDraw
@@ -23,9 +23,12 @@ ORDINARY = {
 PENDING = ["c-2024-va-the-150th-anniversary-of-the-birth-of-guglielmo", "c-2025-va-jubilee-2025"]
 jobs = {k: COMM + v for k, v in json.load(open(os.path.join(HERE, "pictures.json"))).items() if k not in PENDING}
 jobs |= {f"r-{k.lower()}": f"{REG}{v}.jpg" for k, v in ORDINARY.items()}
+# From 1 cent to 1 euro, as listed on the page of each country.
+jobs |= {f"r-{k}": REG + (v if v.endswith(".gif") else v + ".jpg") for k, v in json.load(open(os.path.join(HERE, "ordinary.json"))).items()}
+SILVER, GOLD, NORDIC, COPPER = (176, 178, 180), (203, 186, 132), (206, 184, 120), (186, 124, 92)
 
-def finish(img):
-    """Finds the coin on its plain background, crops it, and brings ring and core to one silver and one gold."""
+def finish(img, face=200):
+    """Finds the coin on its plain background, crops it, and brings its metals to one tone each."""
     img = img.convert("RGBA"); base = Image.new("RGBA", img.size, "white"); base.alpha_composite(img); a = np.asarray(base.convert("RGB")).astype(float)
     h, w = a.shape[:2]; edge = np.concatenate([a[0, :6], a[0, -6:], a[-1, :6], a[-1, -6:]]); mask = np.abs(a - np.median(edge, 0)).max(2) > 26
     cols, rows = np.where(mask.mean(0) > .02)[0], np.where(mask.mean(1) > .02)[0]
@@ -34,7 +37,8 @@ def finish(img):
     im = Image.fromarray(a.astype("uint8")).crop((x0, y0, x1, y1)).resize((SIDE, SIDE), Image.LANCZOS)
     p = np.asarray(im).astype(float); yy, xx = np.mgrid[:SIDE, :SIDE]; r = np.hypot(xx - SIDE / 2 + .5, yy - SIDE / 2 + .5) / (SIDE / 2)
     k = np.clip((r - .69) / .05, 0, 1)[..., None]; gain = []
-    for zone, target in ((r < .64, (203, 186, 132)), ((r > .77) & (r < .95), (176, 178, 180))):
+    core, ring = {200: (GOLD, SILVER), 100: (SILVER, GOLD)}.get(face) or [NORDIC if face >= 10 else COPPER] * 2
+    for zone, target in ((r < .64, core), ((r > .77) & (r < .95), ring)) if face >= 100 else ((r < .9, core), (r < .9, ring)):
         gain.append(np.clip(np.array(target) / np.median(p[zone], 0), .6, 1.6))
     p = np.clip(p * (gain[0] * (1 - k) + gain[1] * k), 0, 255).astype("uint8")
     m = Image.new("L", (SIDE * 4,) * 2); ImageDraw.Draw(m).ellipse((6, 6, SIDE * 4 - 7, SIDE * 4 - 7), fill=255)
@@ -46,7 +50,7 @@ def one(job):
         if not os.path.exists(raw):
             with urllib.request.urlopen(urllib.request.Request(urllib.parse.quote(url, safe=":/%"), headers={"User-Agent": "coin-catalogue-builder/0.1"}), timeout=30) as f: data = f.read()
             Image.open(io.BytesIO(data)).verify(); open(raw, "wb").write(data); time.sleep(.15)
-        finish(Image.open(raw)).save(os.path.join(OUT, key + ".webp"), quality=82, method=4)
+        finish(Image.open(raw), int(m[1]) if (m := re.search(r"-(\d+)c$", key)) else 200).save(os.path.join(OUT, key + ".webp"), quality=82, method=4)
     except Exception as e: return f"{key}: {e} {url}"
 
 os.makedirs(OUT, exist_ok=True); os.makedirs(RAW, exist_ok=True)

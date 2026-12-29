@@ -23,7 +23,7 @@ class _ItemPageState extends State<ItemPage> {
   /// The years and mints this coin could be: the ones that share its design.
   late final List<Piece> options = () {
     final coin = s.coins.firstWhere((c) => piecesOf([c]).any((p) => p.key == first.piece));
-    return piecesOf(s.coins.where((c) => coin.commemorative ? c.id == coin.id : c.kind == 'reg' && c.cc == coin.cc && c.series == coin.series));
+    return piecesOf(s.coins.where((c) => coin.commemorative ? c.id == coin.id : c.kind == 'reg' && c.cc == coin.cc && c.series == coin.series && c.face == coin.face));
   }();
 
   @override

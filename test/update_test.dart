@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:euromania/coin_art.dart';
 import 'package:euromania/domain.dart';
@@ -78,5 +79,14 @@ void main() {
     pictures = {'assets/coins/a.webp', 'assets/coins/b.webp'}; await copyPictures(dir, _Bundle());
     pictures = {}; keptPictures = {}; await keepPictures(dir, _Bundle());
     expect(keptPictures.keys, unorderedEquals(['a.webp', 'b.webp'])); expect(await keptPictures['a.webp']!.readAsString(), 'assets/coins/a.webp');
+  });
+
+  test('pictures come from a file, and only pictures', () async {
+    final dir = await Directory.systemTemp.createTemp('pack'); addTearDown(() async { keptPictures = {}; await dir.delete(recursive: true); });
+    final webp = [...'RIFF'.codeUnits, 0, 0, 0, 0, ...'WEBP'.codeUnits, 1, 2, 3], zip = Archive();
+    for (final (name, data) in [('coins/r-es-1999-50c.webp', webp), ('../../c-2007-mc.webp', webp), ('evil.webp', webp), ('r-es-1999.webp', [1, 2, 3]), ('r-es-1999.txt', webp)]) { zip.addFile(ArchiveFile.bytes(name, data)); }
+    expect(await addPictures(dir, ZipEncoder().encodeBytes(zip)), 2);
+    expect(keptPictures.keys, unorderedEquals(['r-es-1999-50c.webp', 'c-2007-mc.webp'])); expect(await dir.list().length, 2);
+    expect(await addPictures(dir, Uint8List.fromList([1, 2, 3])), 0);
   });
 }

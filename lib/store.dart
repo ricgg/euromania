@@ -62,10 +62,25 @@ class Store extends ChangeNotifier {
   Scope get visible => Scope.values.asNameMap()[_prefs.getString('visible')] ?? Scope.all;
   Future<void> setVisible(Scope v) async { await _prefs.setString('visible', v.name); _fill(); notifyListeners(); }
 
-  void _fill() => slots = [for (final s in slotsOf(coins, countBy)) if (s.inScope(visible)) s];
+  /// Whether they have said what they collect. The app asks once.
+  bool get chosen => _prefs.containsKey('visible');
+
+  void _fill() { final all = slotsOf(coins, countBy); _slotOf = {for (final s in all) for (final p in s.pieces) p.key: s}; slots = [for (final s in all) if (s.inScope(visible)) s]; }
+  Map<String, Slot>? _slotOf;
 
   /// The gap a piece fills, also when its kind is not shown.
-  Slot? slotOf(String piece) => slotsOf(coins, countBy).where((s) => s.pieces.any((p) => p.key == piece)).firstOrNull;
+  Slot? slotOf(String piece) => (_slotOf ??= {for (final s in slotsOf(coins, countBy)) for (final p in s.pieces) p.key: s})[piece];
+
+  /// The series of eight coins, by country and year.
+  late final yearSets = yearSetsOf(coins);
+
+  /// Several at once, as when a whole series is added. Gives them back, to undo it.
+  Future<List<Item>> addAll(Iterable<String> pieces) async => [for (final p in pieces) await addItem(p)];
+
+  late final Directory _pictures;
+
+  /// From a file somebody handed over, for the versions that come without them.
+  Future<int> loadPictures(Uint8List zip) async { final n = await addPictures(_pictures, zip); if (n > 0) notifyListeners(); return n; }
 
   File photo(String file) => File('${_photos.path}/$file');
 
@@ -79,7 +94,8 @@ class Store extends ChangeNotifier {
     pictures = {for (final a in (await AssetManifest.loadFromAssetBundle(rootBundle)).listAssets()) if (a.startsWith('assets/coins/') && a.endsWith('.webp')) a};
     // Out of Android's backup, which is limited to 25 MB and is for the collection.
     final support = await getApplicationSupportDirectory();
-    await keepPictures(Directory(Platform.isAndroid ? '${support.parent.path}/no_backup/coins' : '${support.path}/coins'), rootBundle);
+    _pictures = Directory(Platform.isAndroid ? '${support.parent.path}/no_backup/coins' : '${support.path}/coins');
+    await keepPictures(_pictures, rootBundle);
     items = {for (final r in await _db.query('item', orderBy: 'added')) r['id'] as String: Item.fromRow(r)};
     for (final i in [...items.values]) { if (i.number == 0) { final n = i.copyWith(number: takeNumber(i.piece)); items[i.id] = n; await write(n); } }
     prices = {for (final r in await _db.query('price')) r['piece'] as String: Price(r['typeId'] as int, r['title'] as String,
@@ -259,7 +275,7 @@ class Store extends ChangeNotifier {
   /// Numista's coin for others of the same one: another mint, or another year of an ordinary design.
   List<Candidate> _relatives(Piece p) {
     final found = <int, Candidate>{};
-    for (final o in piecesOf(coins.where((c) => c.id == p.coin.id || !p.coin.commemorative && !c.commemorative && c.cc == p.coin.cc && c.series == p.coin.series))) {
+    for (final o in piecesOf(coins.where((c) => c.id == p.coin.id || !p.coin.commemorative && !c.commemorative && c.cc == p.coin.cc && c.series == p.coin.series && c.face == p.coin.face))) {
       final x = prices[o.key];
       if (x != null) found[x.typeId] = Candidate(x.typeId, x.title);
     }
@@ -278,7 +294,7 @@ class Store extends ChangeNotifier {
       }
     }
     final list = await numista.candidates(numistaKey, p.coin);
-    final alone = coins.where((c) => c.cc == p.coin.cc && c.year == p.coin.year && c.commemorative == p.coin.commemorative).length == 1;
+    final alone = coins.where((c) => c.cc == p.coin.cc && c.year == p.coin.year && c.commemorative == p.coin.commemorative && c.face == p.coin.face).length == 1;
     final type = !doubted && isClear(p.coin, list, alone: alone) ? list.first : await choose(list);
     if (type == null) return;
     await _keepPrice(p, await numista.price(numistaKey, p, type));
@@ -365,12 +381,12 @@ class Store extends ChangeNotifier {
   late final _pieces = {for (final p in piecesOf(coins)) p.key: p};
   Piece? pieceOf(String key) => _pieces[key];
 
-  /// The potential value of the collection, and how many coins count only as their 2 euros for want of a price or a condition.
+  /// The potential value of the collection, and how many coins count only at face value for want of a price or a condition.
   ({double total, int without}) get worth {
     var total = 0.0, without = 0;
     for (final i in items.values.map(valued)) {
       if (prices[i.piece]?.worth(i.grade) == null) without++;
-      total += potentialOf(prices[i.piece]?.byGrade, i.grade);
+      total += potentialOf(prices[i.piece]?.byGrade, i.grade, faceOf(i.piece));
     }
     return (total: total, without: without);
   }

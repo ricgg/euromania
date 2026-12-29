@@ -11,7 +11,7 @@ import 'store.dart';
 String gapName(Gap g) => switch (g) {
   Gap.price => t('Sin precio', 'No price'), Gap.grade => t('Sin estado', 'No condition'), Gap.unpriced => t('Numista no da precio para su estado', 'Numista has no price for its condition') };
 
-/// My coins that count only as their 2 euros, what each one lacks, and the way to it.
+/// My coins that count only at face value, what each one lacks, and the way to it.
 class GapsPage extends StatefulWidget {
   const GapsPage(this.store, {super.key});
   final Store store;

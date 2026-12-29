@@ -1,16 +1,18 @@
 # Euromania
 
-App para coleccionistas de monedas de 2 €, para Android y iPhone. En español e inglés.
+App para coleccionistas de monedas de euro, para Android y iPhone. En español e inglés.
 
-*Tracks a collection of 2 euro coins, on Android and iPhone (Flutter). In Spanish and English.*
+*Tracks a collection of euro coins, on Android and iPhone (Flutter). In Spanish and English.*
 
 ## Qué hace
 
-- **Explorar:** 1.009 emisiones de 25 países, por país, año, tema y tipo, con fecha, tirada, cecas alemanas y rareza por tirada.
+- **Qué colecciono:** solo las conmemorativas de 2 €, solo las series (las ocho monedas de cada país y año, de 1 céntimo a 2 €) o todo.
+- **Series:** año a año por país, o país a país por año. Se toca una moneda para añadirla, o un botón para añadir las que faltan.
+- **Explorar:** 4.416 emisiones de 25 países, por país, año, tema y tipo, con fecha, tirada, cecas alemanas y rareza por tirada.
 - **Rareza:** cinco clases según la tirada, con su explicación, un filtro y las más raras primero.
 - **Precios:** valor estimado por estado, de Numista, con la clave gratuita de cada uno (2.000 consultas al mes, con su contador). Se puede pedir solo al abrir una moneda y poner al día la colección entera, repartida por días, y un enlace a las ventas cerradas en eBay.
 - **Mi colección:** por país, por año, por valor o por rareza, cuántas te faltan y cuáles tienes repetidas. Cada moneda tiene su ficha, con un ID fijo como «2023 DE J #2»: estado, ceca, fotos, cómo la conseguiste, de quién, cuándo, dónde y notas. O, si se prefiere, solo la cantidad.
-- **Analíticas:** valor facial (2 € por moneda) y potencial (los precios de Numista según el estado) a lo largo del tiempo, cuándo se añadió cada una y un mapa de Europa con las que hay de cada país. El gráfico se amplía con TradingView Lightweight Charts™: regla, líneas, rectángulos, imán y medias móviles.
+- **Analíticas:** valor facial y potencial (los precios de Numista según el estado) a lo largo del tiempo, cuándo se añadió cada una y un mapa de Europa con las que hay de cada país. El gráfico se amplía con TradingView Lightweight Charts™: regla, líneas, rectángulos, imán y medias móviles.
 - **Qué cuenta como una moneda:** cada usuario elige entre contar por diseño, o por diseño, año y ceca. Cambiarlo no pierde nada.
 - **Amigos:** cada uno crea su ID y lo pasa a quien quiera; con él se ve su colección siempre al día, sin poder tocarla, y la app dice qué repetidas os podéis cambiar. También se puede pasar en un archivo.
 
@@ -35,7 +37,7 @@ Los datos se guardan en el móvil. Solo si el usuario comparte, su nombre, sus m
 ## Datos e imágenes
 
 - **Conmemorativas:** [Banco Central Europeo](https://www.ecb.europa.eu/euro/coins/comm/html/index.en.html), que pide citar la fuente y no alterar la información. El tema del dibujo y unos pocos títulos en español son nuestros.
-- **Corrientes:** tiradas de las páginas de Wikipedia sobre las monedas de cada país (CC BY-SA 4.0). Están incompletas: Alemania llega a 2016, Grecia a 2012, Luxemburgo a 2018 y San Marino a 2019; los demás, a entre 2020 y 2026.
+- **Series (1 céntimo a 2 €):** tiradas de la Wikipedia en inglés sobre las monedas de cada país y, para los años que le faltan, de la italiana (CC BY-SA 4.0). Llegan a 2025 en casi todos; Andorra, Chipre, Estonia y Lituania se quedan en 2023 o 2024.
 - **Mapa:** [Natural Earth](https://www.naturalearthdata.com), de dominio público. Lo prepara `tools/build_map.py`.
 - **Imágenes:** las del BCE, recortadas y con el mismo tono. **No están en Git y no se pueden publicar todavía:** cada cara nacional tiene derechos de su país emisor y muchos exigen permiso. Se descargan con `tools/fetch_pictures.py`; sin ellas, la app dibuja una ilustración propia.
 - **Antes de Google Play o App Store:** conseguir los permisos, o dejar solo las imágenes de los países que lo autoricen. Los contactos están en el [documento de la Comisión Europea](https://economy-finance.ec.europa.eu/euro/euro-coins-and-notes/copyright-and-reproduction-rules-euro-coins-and-notes_en).
@@ -47,7 +49,7 @@ La app mira al abrirse si hay una versión más nueva en [Releases](https://gith
 
 Para publicar una: subir los dos números de `version` en `pubspec.yaml`, hacer commit y push, y ejecutar `tools/release.sh "Qué hay de nuevo"`.
 
-- **Las versiones publicadas van sin las fotos de las monedas.** Un móvil que ya las tenía las conserva; en uno nuevo salen los dibujos.
+- **Las versiones publicadas van sin las fotos de las monedas.** Un móvil que ya las tenía las conserva; en uno nuevo salen los dibujos, o se cargan desde un zip en Ajustes.
 - **No hay que perder la clave de firma** (`~/.android/debug.keystore`): sin ella no se puede actualizar la app sin desinstalarla.
 - **Google Play no permite** que una app se actualice así: en su versión hay que quitar `REQUEST_INSTALL_PACKAGES` y `lib/update.dart`.
 

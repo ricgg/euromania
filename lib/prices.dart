@@ -111,17 +111,17 @@ class Numista {
   /// Throws when the key does not work. It asks for the shortest list there is.
   Future<void> check(String key) => _get(key, '/object_types');
 
-  /// The 2 euro coins of that country and year, the likeliest first.
+  /// The coins of that value, country and year, the likeliest first.
   Future<List<Candidate>> candidates(String key, Coin c) => _read(() async {
-    final kept = _searches['${c.cc} ${c.year} ${c.commemorative}'];
+    final search = '${c.cc} ${c.year} ${c.commemorative} ${c.face}', kept = _searches[search];
     if (kept != null) return _ranked(c, kept);
-    final found = await _get(key, '/types', {'issuer': await _issuer(key, c.cc), 'q': '2 euro', 'year': '${c.year}', 'count': '100'});
-    final list = [for (final x in found['types']) if (RegExp(r'^2 euros?\b(?! cent)', caseSensitive: false).hasMatch(x['title']) && !_notReal.hasMatch(x['title'])) Candidate(x['id'], x['title'], severalYears: (x['max_year'] ?? 0) != (x['min_year'] ?? 0))];
+    final found = await _get(key, '/types', {'issuer': await _issuer(key, c.cc), 'q': c.face >= 100 ? '${c.face ~/ 100} euro' : '${c.face} euro cent', 'year': '${c.year}', 'count': '100'});
+    final list = [for (final x in found['types']) if (_named(c.face).hasMatch(x['title']) && !_notReal.hasMatch(x['title'])) Candidate(x['id'], x['title'], severalYears: (x['max_year'] ?? 0) != (x['min_year'] ?? 0))];
     // The other kind goes, unless that leaves nothing.
     final kind = [for (final x in list) if (c.commemorative ? !x.severalYears && x.title.contains('(') : x.severalYears) x];
     if (kind.isNotEmpty) list.replaceRange(0, list.length, kind);
     if (list.isEmpty) throw PriceException(Trouble.notFound);
-    return _ranked(c, _searches['${c.cc} ${c.year} ${c.commemorative}'] = list);
+    return _ranked(c, _searches[search] = list);
   });
 
   List<Candidate> _ranked(Coin c, List<Candidate> list) {
@@ -145,6 +145,9 @@ class Numista {
     return Price(type.id, type.title, {for (final x in r['prices']) x['grade'] as String: (x['price'] as num).toDouble()}, DateTime.now(), issueId: issue);
   });
 }
+
+/// How Numista begins the name of a coin of that value.
+RegExp _named(int face) => RegExp(face >= 100 ? '^${face ~/ 100} euros?\\b(?! cent)' : '^$face euro cents?\\b', caseSensitive: false);
 
 /// Numista also lists what was never money.
 final _notReal = RegExp(r'\b(replica|copy|probe|trial|essai|pattern|fantasy|medal|token|counterfeit)\b', caseSensitive: false);

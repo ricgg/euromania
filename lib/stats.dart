@@ -1,19 +1,20 @@
 import 'dart:math';
 
+import 'domain.dart';
 import 'items.dart';
 import 'prices.dart';
 
 /// What a coin is always worth, whatever collectors pay.
-const face = 2.0;
 
 /// Every price kept for each piece, the oldest first.
 typedef PriceLog = Map<String, List<(DateTime, Map<String, double>)>>;
 
-/// Potential value: Numista's for its condition, and never less than the 2 euros it can be spent for.
-/// Without a price or a condition to go by, those 2 euros.
-double potentialOf(Map<String, double>? byGrade, String grade) => max(face, byGrade == null ? face : Price.worthOf(byGrade, grade) ?? face);
+/// Potential value: Numista's for its condition, and never less than the [face] value it can be spent for.
+/// Without a price or a condition to go by, that.
+double potentialOf(Map<String, double>? byGrade, String grade, double face) => max(face, byGrade == null ? face : Price.worthOf(byGrade, grade) ?? face);
+double facialOf(Iterable<Item> items) => items.fold(0, (a, i) => a + faceOf(i.piece));
 
-/// Why a coin counts only as its 2 euros.
+/// Why a coin counts only as its face value.
 enum Gap { price, grade, unpriced }
 
 /// Empty when its potential value is known. [Gap.unpriced]: it has both, but Numista gives no figure for that condition, as for a proof.
@@ -30,11 +31,10 @@ DateTime dayOf(DateTime d) => DateTime(d.year, d.month, d.day);
 
 /// The collection at the end of a day.
 class ValuePoint {
-  const ValuePoint(this.day, this.coins, this.potential);
+  const ValuePoint(this.day, this.coins, this.potential, this.facial);
   final DateTime day;
   final int coins;
-  final double potential;
-  double get facial => coins * face;
+  final double potential, facial;
 }
 
 /// How the value of today's coins has grown: a point for each day something changed, and today.
@@ -54,14 +54,15 @@ List<ValuePoint> valueHistory(Iterable<Item> items, PriceLog log, DateTime now) 
 
 ValuePoint _at(DateTime day, Iterable<Item> items, PriceLog log) {
   final end = DateTime(day.year, day.month, day.day + 1);
-  var coins = 0, total = 0.0;
+  var coins = 0, total = 0.0, facial = 0.0;
   for (final i in items) {
     if (isDated(i) && !addedOn(i).isBefore(end)) continue;
     final l = log[i.piece] ?? const <(DateTime, Map<String, double>)>[];
     final known = l.where((e) => e.$1.isBefore(end)).lastOrNull ?? l.firstOrNull;
-    coins++; total += potentialOf(known?.$2, i.grade);
+    final own = faceOf(i.piece);
+    coins++; facial += own; total += potentialOf(known?.$2, i.grade, own);
   }
-  return ValuePoint(day, coins, total);
+  return ValuePoint(day, coins, total, facial);
 }
 
 /// Eraria's ranges, but for its single day: there is one value a day here. [code] is their name in the full-screen chart.
@@ -88,7 +89,7 @@ Set<Span> spansFor(DateTime first, DateTime now) {
 List<ValuePoint> since(List<ValuePoint> l, DateTime? start) {
   if (start == null || l.isEmpty) return l;
   final before = l.where((p) => !p.day.isAfter(start)).lastOrNull;
-  return [if (before != null) ValuePoint(start, before.coins, before.potential), ...l.where((p) => p.day.isAfter(start))];
+  return [if (before != null) ValuePoint(start, before.coins, before.potential, before.facial), ...l.where((p) => p.day.isAfter(start))];
 }
 
 enum Unit { day, month, year }

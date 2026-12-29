@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'coin_art.dart';
+import 'collect.dart';
 import 'domain.dart';
 import 'gaps_page.dart';
 import 'item_page.dart';
@@ -16,6 +17,7 @@ import 'numista_page.dart';
 import 'prices.dart';
 import 'stats.dart';
 import 'stats_page.dart';
+import 'series_page.dart';
 import 'store.dart';
 import 'style.dart';
 import 'update.dart';
@@ -27,11 +29,14 @@ class Filters {
   Scope scope = Scope.all;
   Show show = Show.all;
   Rarity? rarity;
+
+  /// In cents.
+  int? face;
   Order order = Order.year;
 
   /// Whether any coin may be hidden. The order hides none, so it does not count and clearing keeps it.
-  bool get active => query.isNotEmpty || scope != Scope.all || show != Show.all || country != null || year != null || rarity != null;
-  void clear() { query = ''; scope = Scope.all; show = Show.all; country = null; year = null; rarity = null; }
+  bool get active => query.isNotEmpty || scope != Scope.all || show != Show.all || country != null || year != null || rarity != null || face != null;
+  void clear() { query = ''; scope = Scope.all; show = Show.all; country = null; year = null; rarity = null; face = null; }
 
   String? country;
 
@@ -39,7 +44,7 @@ class Filters {
   int? year;
 }
 
-String scopeName(Scope s) => switch (s) { Scope.all => t('Todas', 'All'), Scope.commemorative => t('Conmemorativas', 'Commemorative'), Scope.ordinary => t('Corrientes', 'Ordinary') };
+String scopeName(Scope s) => switch (s) { Scope.all => t('Todas', 'All'), Scope.commemorative => t('Conmemorativas', 'Commemorative'), Scope.ordinary => t('Series', 'Series') };
 String showName(Show s, {bool friend = false}) => switch (s) { Show.all => t('Todas', 'All'), Show.owned => friend ? t('Tiene', 'Owned') : t('Tengo', 'Owned'), Show.missing => friend ? t('Le faltan', 'Missing') : t('Me faltan', 'Missing'), Show.repeated => t('Repetidas', 'Repeated') };
 
 String daysOf(int n) => n == 1 ? t('1 día', '1 day') : t('$n días', '$n days');
@@ -96,6 +101,12 @@ class _HomeState extends State<Home> {
   });
 
   PillState pill = const PillState();
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.store.chosen) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) askWhatICollect(context, widget.store); });
+  }
 
   void open(int i) => setState(() { tab = i; pill = const PillState(); });
 
@@ -168,8 +179,10 @@ class _ExplorerState extends State<Explorer> {
     final s = widget.store, owned = widget.friend?.pieces ?? s.owned, friend = widget.friend != null;
     // Settled in the settings: there is nothing left to pick here.
     if (s.visible != Scope.all) f.scope = Scope.all;
+    final series = s.visible != Scope.commemorative && f.scope != Scope.commemorative;
+    if (!series) f.face = null;
     final countries = {for (final x in s.slots) x.coin.cc}.toList()..sort((a, b) => fold(countryName(a)).compareTo(fold(countryName(b))));
-    final list = s.slots.where((x) => (f.country == null || x.coin.cc == f.country) && (f.year == null || x.years.last == f.year) && x.inScope(f.scope) && x.shown(f.show, owned) && (f.rarity == null || rarity(x.mintage) == f.rarity) && x.matches(f.query)).toList();
+    final list = s.slots.where((x) => (f.country == null || x.coin.cc == f.country) && (f.year == null || x.years.last == f.year) && x.inScope(f.scope) && x.shown(f.show, owned) && (f.face == null || x.coin.face == f.face) && (f.rarity == null || rarity(x.mintage) == f.rarity) && x.matches(f.query)).toList();
     final byYear = <int, List<Slot>>{};
     for (final x in list) { (byYear[x.years.last] ??= []).add(x); }
     final order = {for (final (i, c) in countries.indexed) c: i};
@@ -201,6 +214,7 @@ class _ExplorerState extends State<Explorer> {
         choice<int?>(f.year == null ? t('Año', 'Year') : '${f.year}', f.year != null, [(null, t('Todos los años', 'All years')), for (final y in {for (final x in s.slots) x.years.last}.toList()..sort((a, b) => b - a)) (y, '$y')], (v) => f.year = v),
         choice<Show>(f.show == Show.all ? (friend ? t('Tiene / Faltan', 'Owned / Missing') : t('Tengo / Faltan', 'Owned / Missing')) : showName(f.show, friend: friend), f.show != Show.all, [for (final v in Show.values) (v, showName(v, friend: friend))], (v) => f.show = v),
         if (s.visible == Scope.all) choice<Scope>(f.scope == Scope.all ? t('Tipo', 'Type') : scopeName(f.scope), f.scope != Scope.all, [for (final v in Scope.values) (v, scopeName(v))], (v) => f.scope = v),
+        if (series) choice<int?>(f.face == null ? t('Valor', 'Value') : faceName(f.face!), f.face != null, [(null, t('Todos', 'All')), for (final v in seriesFaces) (v, faceName(v))], (v) => f.face = v),
         choice<Rarity?>(f.rarity == null ? t('Rareza', 'Rarity') : rarityName(f.rarity!), f.rarity != null, [(null, t('Todas', 'All')), for (final r in Rarity.values) (r, '${rarityName(r)}  ·  ${rarityRange(r)}')], (v) => f.rarity = v),
         choice<Order>(f.order == Order.year ? t('Orden: año', 'Order: year') : t('Orden: rareza', 'Order: rarity'), f.order != Order.year, [(Order.year, t('Más recientes primero', 'Newest first')), (Order.rarity, t('Más raras primero', 'Rarest first'))], (v) => f.order = v),
         IconButton(tooltip: t('Qué significa la rareza', 'What rarity means'), icon: const Icon(Icons.info_outline), onPressed: () => showRarityInfo(context, f.rarity)),
@@ -297,6 +311,7 @@ class _CollectionViewState extends State<CollectionView> {
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [if (name != null) Text(name, style: text.titleSmall), _bar(p.fraction)])),
       Text('${p.have}/${p.total}', style: text.bodySmall),
     ])));
+    void series({String? cc, int? year}) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => SeriesPage(widget.store, cc: cc, year: year)));
     // White on blue in either theme, as the one thing to see first.
     Widget jump(String label, Show show) => Material(color: const Color(0x29FFFFFF), shape: const StadiumBorder(), clipBehavior: Clip.antiAlias, child: InkWell(onTap: () => widget.go(show, scope),
       child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 40), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), child: Center(widthFactor: 1, heightFactor: 1, child: Text(label, style: text.titleSmall?.copyWith(color: Colors.white)))))));
@@ -313,6 +328,7 @@ class _CollectionViewState extends State<CollectionView> {
           Text('${(total.fraction * 100).floor()} %', style: text.titleMedium?.copyWith(color: const Color(0xD9FFFFFF))),
         ]),
         const SizedBox(height: 14), LinearProgressIndicator(value: total.fraction, minHeight: 8, borderRadius: BorderRadius.circular(8), color: Colors.white, backgroundColor: const Color(0x33FFFFFF)), const SizedBox(height: 16),
+        if (scope == Scope.ordinary) Padding(padding: const EdgeInsets.only(bottom: 14), child: Text(t('${number(widget.store.yearSets.where((s) => s.complete(owned)).length)} series completas', '${number(widget.store.yearSets.where((s) => s.complete(owned)).length)} series complete'), style: text.titleSmall?.copyWith(color: Colors.white))),
         Wrap(spacing: 8, runSpacing: 8, children: [
           jump(t('Me faltan ${number(total.total - total.have)}', 'Missing ${number(total.total - total.have)}'), Show.missing),
           jump(t('Repetidas ${number(repeated)}', 'Repeated ${number(repeated)}'), Show.repeated),
@@ -324,7 +340,7 @@ class _CollectionViewState extends State<CollectionView> {
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(t('Analíticas', 'Analytics'), style: text.titleMedium),
           Text(owned.isEmpty ? t('Cuánto vale tu colección y cómo crece', 'What your collection is worth and how it grows')
-            : t('Facial ${euros(widget.store.items.length * face)} · Potencial ${euros(widget.store.worth.total)}', 'Face ${euros(widget.store.items.length * face)} · Potential ${euros(widget.store.worth.total)}'), style: Theme.of(context).textTheme.bodySmall),
+            : t('Facial ${euros(facialOf(widget.store.items.values))} · Potencial ${euros(widget.store.worth.total)}', 'Face ${euros(facialOf(widget.store.items.values))} · Potential ${euros(widget.store.worth.total)}'), style: Theme.of(context).textTheme.bodySmall),
         ])),
         Icon(Icons.chevron_right_rounded, color: colors.onSurfaceVariant),
       ])),
@@ -334,8 +350,8 @@ class _CollectionViewState extends State<CollectionView> {
       ]) (v, name, name)], value: view, onChanged: (v) => setState(() => view = v)),
       const SizedBox(height: 12),
       ...switch (view) {
-        _View.country => [Group(inset: 56, children: [for (final (cc, p) in countries) line(Text(flag(cc), style: const TextStyle(fontSize: 24)), countryName(cc), p, () => widget.go(Show.all, scope, country: cc))])],
-        _View.year => [Group(children: [for (final (y, p) in years) line(Text('$y', style: text.titleMedium), null, p, () => widget.go(Show.all, scope, year: y))])],
+        _View.country => [Group(inset: 56, children: [for (final (cc, p) in countries) line(Text(flag(cc), style: const TextStyle(fontSize: 24)), countryName(cc), p, scope == Scope.ordinary ? () => series(cc: cc) : () => widget.go(Show.all, scope, country: cc))])],
+        _View.year => [Group(children: [for (final (y, p) in years) line(Text('$y', style: text.titleMedium), null, p, scope == Scope.ordinary ? () => series(year: y) : () => widget.go(Show.all, scope, year: y))])],
         _View.value => _byValue(),
         _View.rarity => _byRarity(),
       },
@@ -377,7 +393,7 @@ class _CollectionViewState extends State<CollectionView> {
     final s = widget.store, known = <(Item, Piece, int, double)>[], unknown = <(Item, Piece, int)>[];
     for (final (i, p, n) in _rows) {
       final price = s.prices[i.piece];
-      if (price?.worth(i.grade) == null) { unknown.add((i, p, n)); } else { known.add((i, p, n, n * potentialOf(price!.byGrade, i.grade))); }
+      if (price?.worth(i.grade) == null) { unknown.add((i, p, n)); } else { known.add((i, p, n, n * potentialOf(price!.byGrade, i.grade, faceOf(i.piece)))); }
     }
     known.sort((a, b) => b.$4.compareTo(a.$4));
     if (known.isEmpty && unknown.isEmpty) return [_none()];
@@ -697,7 +713,7 @@ class _FriendsViewState extends State<FriendsView> {
       SelectableText('${s.myId}', style: Theme.of(context).textTheme.titleLarge),
       Text(s.unsent ? t('Hay cambios sin subir: se enviarán en cuanto haya conexión.', 'Some changes are not uploaded yet: they go as soon as there is a connection.') : t('Tus amigos ven tu colección al día.', 'Your friends see your collection up to date.'), style: Theme.of(context).textTheme.bodySmall),
       Wrap(spacing: 8, children: [
-        FilledButton.icon(onPressed: () => SharePlus.instance.share(ShareParams(text: t('Mira mi colección de monedas de 2 € en Euromania. Mi ID: ${s.myId}', 'See my 2 euro coin collection in Euromania. My ID: ${s.myId}'), sharePositionOrigin: const Rect.fromLTWH(0, 0, 200, 200))), icon: const Icon(Icons.share), label: Text(t('Enviar mi ID', 'Send my ID'))),
+        FilledButton.icon(onPressed: () => SharePlus.instance.share(ShareParams(text: t('Mira mi colección de monedas de euro en Euromania. Mi ID: ${s.myId}', 'See my euro coin collection in Euromania. My ID: ${s.myId}'), sharePositionOrigin: const Rect.fromLTWH(0, 0, 200, 200))), icon: const Icon(Icons.share), label: Text(t('Enviar mi ID', 'Send my ID'))),
         TextButton.icon(onPressed: () async { await Clipboard.setData(ClipboardData(text: '${s.myId}')); say(t('ID copiado', 'ID copied')); }, icon: const Icon(Icons.copy), label: Text(t('Copiar', 'Copy'))),
         TextButton(onPressed: busy ? null : stop, child: Text(t('Dejar de compartir', 'Stop sharing'))),
       ]),
@@ -759,6 +775,17 @@ class _FriendPageState extends State<FriendPage> {
 class SettingsView extends StatelessWidget {
   const SettingsView(this.store, {super.key});
   final Store store;
+
+  Future<void> _pictures(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context); void say(String s) => messenger.showSnackBar(SnackBar(content: Text(s)));
+    try {
+      final f = await openFile(); if (f == null) return;
+      if (await f.length() > 200000000) { say(t('Ese archivo es demasiado grande', 'That file is too large')); return; }
+      say(t('Cargando fotos…', 'Loading pictures…'));
+      final n = await store.loadPictures(await f.readAsBytes()); messenger.clearSnackBars();
+      say(n == 0 ? t('Ese archivo no tiene fotos de Euromania', 'That file has no Euromania pictures') : t('${number(n)} fotos cargadas', '${number(n)} pictures loaded'));
+    } catch (_) { say(t('No se ha podido abrir el archivo', 'The file could not be opened')); }
+  }
 
   List<Widget> _update(BuildContext context) {
     final due = store.due, small = Theme.of(context).textTheme.bodySmall;
@@ -826,12 +853,8 @@ class SettingsView extends StatelessWidget {
     ])),
     Note(t('Puedes cambiarlo cuando quieras: las fichas que ya tengas se conservan.', 'Change it whenever you like: the details you already have are kept.')),
     const SizedBox(height: gapL),
-    SectionTitle(t('Qué monedas mostrar', 'Which coins to show')),
-    RadioGroup<Scope>(groupValue: store.visible, onChanged: (v) { if (v != null) store.setVisible(v); }, child: Group(children: [
-      RadioListTile(value: Scope.all, title: Text(t('Todas', 'All')), subtitle: Text(t('Con el filtro «Tipo» en Explorar.', 'With the "Type" filter in Explore.'))),
-      RadioListTile(value: Scope.commemorative, title: Text(t('Solo conmemorativas', 'Only commemorative'))),
-      RadioListTile(value: Scope.ordinary, title: Text(t('Solo corrientes', 'Only ordinary'))),
-    ])),
+    SectionTitle(t('Qué colecciono', 'What I collect')),
+    WhatICollect(store, value: store.visible),
     Note(t('Las demás se esconden en Explorar, Mi colección y Amigos. Si tienes alguna no se borra, y sigue contando en Analíticas.', 'The rest are hidden in Explore, Collection and Friends. Any you have are not deleted, and still count in Analytics.')),
     const SizedBox(height: gapL),
     SectionTitle(t('Precios', 'Prices'), trailing: IconButton(tooltip: t('Qué es Numista y cómo conseguir la clave', 'What Numista is and how to get the key'), icon: const Icon(Icons.info_outline), onPressed: () => _numista(context, store))),
@@ -858,11 +881,21 @@ class SettingsView extends StatelessWidget {
     if (store.numistaKey.isNotEmpty) ..._update(context),
     ])),
     const SizedBox(height: gapL),
+    SectionTitle(t('Fotos de las monedas', 'Pictures of the coins')),
+    Box(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Builder(builder: (_) {
+        final all = {for (final c in store.coins) c.picture: c}.values, have = all.where(hasPicture).length;
+        return Text(t('${number(have)} de ${number(all.length)} diseños con foto. Los demás salen dibujados.', '${number(have)} of ${number(all.length)} designs with a picture. The rest are drawn.'));
+      }),
+      const SizedBox(height: 12),
+      OutlinedButton.icon(onPressed: () => _pictures(context), icon: const Icon(Icons.add_photo_alternate_outlined, size: 20), label: Text(t('Cargar fotos de un archivo', 'Load pictures from a file'))),
+    ])),
+    const SizedBox(height: gapL),
     UpdateSettings(updates),
     SectionTitle(t('Datos e imágenes', 'Data and pictures')),
     Text(t(
-      'Conmemorativas: Banco Central Europeo, que ofrece esta información gratis en ecb.europa.eu. Algunos títulos en español son traducción nuestra.\n\nMonedas corrientes: tiradas de Wikipedia (CC BY-SA 4.0). En varios países faltan los años más recientes.\n\nImágenes: Banco Central Europeo, recortadas y con el tono igualado. El diseño de cada cara nacional es de su país emisor. Donde falta la imagen hay una ilustración propia. El gráfico ampliado usa TradingView Lightweight Charts™, © 2025 TradingView, Inc. (tradingview.com). Euromania no tiene relación con el BCE ni con ningún emisor.\n\nCatálogo de diciembre de 2026.',
-      'Commemoratives: European Central Bank, which offers this information free of charge at ecb.europa.eu. A few Spanish titles are our translation.\n\nOrdinary coins: mintages from Wikipedia (CC BY-SA 4.0). The latest years are missing for several countries.\n\nPictures: European Central Bank, cropped and colour-matched. The design of each national side belongs to its issuing country. Where there is no picture, the illustration is ours. The expanded chart uses TradingView Lightweight Charts™, © 2025 TradingView, Inc. (tradingview.com). Euromania is not affiliated with the ECB or any issuer.\n\nCatalogue of December 2026.')),
+      'Conmemorativas: Banco Central Europeo, que ofrece esta información gratis en ecb.europa.eu. Algunos títulos en español son traducción nuestra.\n\nMonedas corrientes: tiradas de Wikipedia (CC BY-SA 4.0). Faltan los años más recientes de algunos países, y donde pone «solo en carteras» no salió a la calle.\n\nImágenes: Banco Central Europeo, recortadas y con el tono igualado. El diseño de cada cara nacional es de su país emisor. Donde falta la imagen hay una ilustración propia. El gráfico ampliado usa TradingView Lightweight Charts™, © 2025 TradingView, Inc. (tradingview.com). Euromania no tiene relación con el BCE ni con ningún emisor.\n\nCatálogo de diciembre de 2026.',
+      'Commemoratives: European Central Bank, which offers this information free of charge at ecb.europa.eu. A few Spanish titles are our translation.\n\nOrdinary coins: mintages from Wikipedia (CC BY-SA 4.0). The latest years are missing for a few countries, and "sets only" means it was not put into circulation.\n\nPictures: European Central Bank, cropped and colour-matched. The design of each national side belongs to its issuing country. Where there is no picture, the illustration is ours. The expanded chart uses TradingView Lightweight Charts™, © 2025 TradingView, Inc. (tradingview.com). Euromania is not affiliated with the ECB or any issuer.\n\nCatalogue of December 2026.')),
     const SizedBox(height: 16),
     OutlinedButton(onPressed: () => showLicensePage(context: context, applicationName: 'Euromania'), child: Text(t('Licencias de software', 'Software licences'))),
   ]);

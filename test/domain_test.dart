@@ -26,7 +26,19 @@ void main() {
     expect((a.have, a.total), (1, 1)); expect((b.have, b.total), (1, 5));
   });
 
-  test('ordinary coins group by national side', () => expect(slotsOf(spanish, CountBy.design).map((s) => s.years.first), [1999, 2010, 2015]));
+  test('ordinary coins group by national side', () => expect(slotsOf(spanish.where((c) => c.face == 200), CountBy.design).map((s) => s.years.first), [1999, 2010, 2015]));
+
+  test('a series is its eight coins, each with its own name and value', () {
+    final sets = yearSetsOf(coins), one = sets.firstWhere((s) => s.cc == 'ES' && s.year == 2005);
+    expect([for (final p in one.pieces) p.coin.face], seriesFaces); expect(one.have({one.pieces.first.key: 2, one.pieces.last.key: 1}), 2);
+    expect(one.complete({for (final p in one.pieces) p.key: 1}), isTrue); expect(one.complete({}), isFalse);
+    expect({for (final p in one.pieces) p.code}, hasLength(8)); expect(one.pieces.first.code, '2005 ES'); expect(one.pieces[2].code, '2005 ES 50c');
+    expect([for (final p in one.pieces) faceOf(p.key)], [2, 1, .5, .2, .1, .05, .02, .01]);
+    expect(sets.where((s) => s.cc == 'DE' && s.year == 2002).map((s) => s.mint), ['A', 'D', 'F', 'G', 'J']); expect(faceOf('r-de-2002-50c@J'), .5); expect(faceOf('c-2010-es-something-50c'), 2);
+    expect(sets.every((s) => s.pieces.length <= 8), isTrue);
+    final fifty = Slot('x', [one.pieces[2]]); expect(fifty.matches('españa 50 centimos 2005'), isTrue); expect(fifty.matches('españa 20 centimos'), isFalse);
+    expect('${salesOf(fifty)}', contains('50+euro+cent+Spain+2005'));
+  });
 
   test('both ways of counting cover the same pieces', () {
     List<String> keys(CountBy by) => [for (final s in slotsOf(coins, by)) for (final p in s.pieces) p.key]..sort();
@@ -56,7 +68,7 @@ void main() {
 
   test('by rarity the fewest come first and the unknown last', () {
     final l = slotsOf(coins, CountBy.yearAndMint)..sort(byMintage), known = [for (final s in l) ?s.mintage];
-    expect(l.first.coin.id, startsWith('c-2024-cy')); expect(coins.firstWhere((c) => c.id == 'r-va-2002').mintage, isNull); expect(l.take(known.length).every((s) => s.mintage != null), isTrue);
+    expect(l.first.coin.id, startsWith('r-si-')); expect(coins.firstWhere((c) => c.id == 'r-va-2002').mintage, isNull); expect(l.take(known.length).every((s) => s.mintage != null), isTrue);
     for (var i = 1; i < known.length; i++) { expect(known[i], greaterThanOrEqualTo(known[i - 1])); }
     expect(slotsOf(spanish, CountBy.design).first.mintage, isNull);
     expect(slotsOf([german], CountBy.yearAndMint).first.mintage, german.mintage);

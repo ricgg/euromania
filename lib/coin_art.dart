@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:material_ui/material_ui.dart';
 
 import 'domain.dart';
@@ -22,6 +25,31 @@ Future<void> keepPictures(Directory folder, AssetBundle bundle) async {
   await folder.create(recursive: true);
   keptPictures = {await for (final f in folder.list()) if (f is File && f.path.endsWith('.webp')) f.uri.pathSegments.last: f};
   unawaited(copyPictures(folder, bundle));
+}
+
+/// The pictures inside a zip file, by name. It comes from outside: only small WebP files with a coin's name are taken, whatever folder they say.
+Map<String, Uint8List> picturesIn(Uint8List zip) {
+  final found = <String, Uint8List>{};
+  for (final f in ZipDecoder().decodeBytes(zip).files) {
+    final name = f.name.split(RegExp(r'[/\\]')).last;
+    if (!f.isFile || f.size > 1000000 || found.length >= 5000 || !RegExp(r'^[cr]-[a-z0-9-]{1,100}\.webp$').hasMatch(name)) continue;
+    final b = f.readBytes();
+    if (b != null && b.length > 12 && b.length <= 1000000 && String.fromCharCodes(b, 0, 4) == 'RIFF' && String.fromCharCodes(b, 8, 12) == 'WEBP') found[name] = b;
+  }
+  return found;
+}
+
+/// Keeps the pictures of a zip file on the phone and says how many there were.
+Future<int> addPictures(Directory folder, Uint8List zip) async {
+  final Map<String, Uint8List> found;
+  try { found = await compute(picturesIn, zip); } on Object { return 0; }
+  for (final e in found.entries) {
+    final part = await File('${folder.path}/${e.key}.part').writeAsBytes(e.value);
+    // One already shown under that name would stay in memory.
+    await FileImage(keptPictures[e.key] ?? part).evict();
+    keptPictures[e.key] = await part.rename('${folder.path}/${e.key}');
+  }
+  return found.length;
 }
 
 Future<void> copyPictures(Directory folder, AssetBundle bundle) async {
@@ -80,21 +108,25 @@ class _CoinPainter extends CustomPainter {
       }
     }
 
-    disc(r, const [Color(0xFFF6F8FA), Color(0xFFB4BCC6), Color(0xFFE9EDF1), Color(0xFF98A1AD)]);
+    const silver = [Color(0xFFF6F8FA), Color(0xFFB4BCC6), Color(0xFFE9EDF1), Color(0xFF98A1AD)], gold = [Color(0xFFF9DE8D), Color(0xFFDDAE43), Color(0xFFF0CB6C), Color(0xFFC08F2B)];
+    const copper = [Color(0xFFF2C3A4), Color(0xFFC98259), Color(0xFFE3A783), Color(0xFFAA6741)];
+    final face = coin.face;
+    final (ring, middle) = switch (face) { 200 => (silver, gold), 100 => (gold, silver), >= 10 => (gold, gold), _ => (copper, copper) };
+    disc(r, ring);
     line(r * 0.985, const Color(0xFF7D8793), s * 0.012);
     final star = Paint()..color = const Color(0xFF66707C);
     for (var i = 0; i < 12; i++) {
       final a = i * pi / 6 - pi / 2, at = c + Offset(cos(a), sin(a)) * (r * 0.85);
       canvas.drawPath(Path()..addPolygon([for (var k = 0; k < 10; k++) at + Offset(cos(-pi / 2 + k * pi / 5), sin(-pi / 2 + k * pi / 5)) * (s * 0.042 * (k.isEven ? 1 : 0.42))], true), star);
     }
-    disc(core, const [Color(0xFFF9DE8D), Color(0xFFDDAE43), Color(0xFFF0CB6C), Color(0xFFC08F2B)]);
-    line(core, const Color(0xFF9A7224), s * 0.01);
+    if (face >= 100) { disc(core, middle); line(core, const Color(0xFF9A7224), s * 0.01); }
     if (coin.commemorative) {
       final icon = _emblem(coin.motif);
       engrave(coin.cc, s * 0.088, c.dy - core * 0.70);
       engrave(String.fromCharCode(icon.codePoint), s * 0.37, c.dy, icon: icon);
     } else {
-      engrave(coin.cc, s * 0.27, c.dy - core * 0.08);
+      engrave(coin.cc, s * (face == 200 ? 0.27 : 0.2), c.dy - core * (face == 200 ? 0.08 : 0.3));
+      if (face != 200) engrave(faceShort(face), s * 0.17, c.dy + core * 0.2);
     }
     engrave(year, s * (year.length > 4 ? 0.068 : 0.09), c.dy + core * 0.70);
   }

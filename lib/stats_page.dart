@@ -67,13 +67,13 @@ class _StatsPageState extends State<StatsPage> {
       ]));
       return ListView(padding: const EdgeInsets.all(16), children: [
         // One above the other: a large value needs the whole width.
-        tile(t('Valor facial', 'Face value'), euros(last.facial), t('${_coins(last.coins)} × 2 €', '${_coins(last.coins)} × €2'), ink.facial),
+        tile(t('Valor facial', 'Face value'), euros(last.facial), (last.facial - 2 * last.coins).abs() < 0.001 ? t('${_coins(last.coins)} × 2 €', '${_coins(last.coins)} × €2') : _coins(last.coins), ink.facial),
         const SizedBox(height: 8),
         tile(t('Valor potencial', 'Potential value'), euros(last.potential), gain < 0.005 ? t('Igual que el facial', 'Same as face value') : '+${euros(gain)} (+${number((gain / last.facial * 100).round())} %)', ink.potential),
         if (without > 0) Padding(padding: const EdgeInsets.only(top: 8), child: Material(color: Theme.of(context).colorScheme.primaryContainer, borderRadius: BorderRadius.circular(20), clipBehavior: Clip.antiAlias, child: ListTile(
           leading: const Icon(Icons.edit_note), trailing: const Icon(Icons.chevron_right_rounded),
           title: Text(t('${_coins(without)} sin precio o sin estado', '${_coins(without)} without a price or condition')),
-          subtitle: Text(t('${without == 1 ? 'Cuenta' : 'Cuentan'} por sus 2 €. Toca para ${without == 1 ? 'completarla' : 'completarlas'}.', 'Counted as €2 each. Tap to complete.')),
+          subtitle: Text(t('${without == 1 ? 'Cuenta' : 'Cuentan'} por su valor facial. Toca para ${without == 1 ? 'completarla' : 'completarlas'}.', 'Counted at face value. Tap to complete.')),
           onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => GapsPage(s)))))),
         const SizedBox(height: 16),
         _Panel(child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
@@ -101,8 +101,8 @@ class _StatsPageState extends State<StatsPage> {
         if (!all && recent.length > 10) TextButton(onPressed: () => setState(() => all = true), child: Text(t('Ver las ${number(recent.length)}', 'Show all ${number(recent.length)}'))),
         if (undated > 0) Padding(padding: const EdgeInsets.only(top: 8), child: Text(t('${_coins(undated)} de antes de que la app apuntara la fecha.', '${_coins(undated)} from before the app noted the date.'), style: text.bodySmall)),
         const SizedBox(height: 16),
-        Text(t('El valor potencial suma los precios de Numista según el estado de cada moneda, y nunca menos de 2 €. Los precios se guardan desde que los pides; para los días anteriores se usa el primero. Son estimaciones, y el gráfico cuenta las monedas que tienes hoy.',
-          'The potential value adds up Numista\'s prices for the condition of each coin, and never less than €2. Prices are kept from when you ask for them; earlier days use the first one. They are estimates, and the chart counts the coins you have today.'), style: text.bodySmall),
+        Text(t('El valor potencial suma los precios de Numista según el estado de cada moneda, y nunca menos de su valor facial. Los precios se guardan desde que los pides; para los días anteriores se usa el primero. Son estimaciones, y el gráfico cuenta las monedas que tienes hoy.',
+          'The potential value adds up Numista\'s prices for the condition of each coin, and never less than its face value. Prices are kept from when you ask for them; earlier days use the first one. They are estimates, and the chart counts the coins you have today.'), style: text.bodySmall),
       ]);
     })),
   );
@@ -114,7 +114,7 @@ class _StatsPageState extends State<StatsPage> {
     return ListTile(contentPadding: EdgeInsets.zero, leading: SizedBox(width: 44, child: CoinArt(c)),
       title: Text('${flag(c.cc)} ${widget.store.profiles ? widget.store.nameOf(i) : piece.code}'),
       subtitle: Text('${_date(addedOn(i))} · ${c.title}', maxLines: 1, overflow: TextOverflow.ellipsis),
-      trailing: Text(euros(potentialOf(widget.store.prices[i.piece]?.byGrade, i.grade)), style: text.bodyMedium),
+      trailing: Text(euros(potentialOf(widget.store.prices[i.piece]?.byGrade, i.grade, faceOf(i.piece))), style: text.bodyMedium),
       onTap: () => openItem(context, widget.store, i));
   }
 }

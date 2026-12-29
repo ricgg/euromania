@@ -24,17 +24,20 @@ String number(int n) => NumberFormat.decimalPattern(isEnglish ? 'en' : 'es').for
 class Coin {
   const Coin({
     required this.id, required this.cc, required this.year, required this.kind, this.es, this.en, this.descEs, this.descEn,
-    this.mintage, this.dateEs, this.dateEn, this.mints = const [], this.byMint = const {}, this.setsOnly = false, this.series, this.motif = 'star',
+    this.face = 200, this.mintage, this.dateEs, this.dateEn, this.mints = const [], this.byMint = const {}, this.setsOnly = false, this.series, this.motif = 'star',
   });
 
   factory Coin.fromJson(Map<String, dynamic> j) => Coin(
     id: j['id'], cc: j['cc'], year: j['year'], kind: j['kind'], es: j['es'], en: j['en'], descEs: j['descEs'], descEn: j['descEn'],
-    mintage: j['mintage'], dateEs: j['dateEs'], dateEn: j['dateEn'], mints: List<String>.from(j['mints'] ?? const []),
+    face: j['face'] ?? 200, mintage: j['mintage'], dateEs: j['dateEs'], dateEn: j['dateEn'], mints: List<String>.from(j['mints'] ?? const []),
     byMint: Map<String, int>.from(j['byMint'] ?? const {}), setsOnly: j['setsOnly'] ?? false, series: j['series'], motif: j['motif'] ?? 'star',
   );
 
   final String id, cc, kind, motif;
   final int year;
+
+  /// What it is worth in cents: 200 for the 2 euro coins, which all the commemoratives are.
+  final int face;
   final String? es, en, descEs, descEn, dateEs, dateEn;
   final int? mintage;
   final List<String> mints;
@@ -45,12 +48,22 @@ class Coin {
   final int? series;
 
   /// The name of its picture: ordinary coins share one for each design.
-  String get picture => kind == 'reg' ? 'r-${cc.toLowerCase()}-$series' : id;
+  String get picture => kind == 'reg' ? 'r-${cc.toLowerCase()}-$series${face == 200 ? '' : '-${face}c'}' : id;
   bool get commemorative => kind != 'reg';
-  String get title => (isEnglish ? en : es ?? en) ?? t('Moneda corriente', 'Ordinary coin');
+  String get title => (isEnglish ? en : es ?? en) ?? (face == 200 ? t('2 euros, corriente', '2 euros, ordinary') : faceName(face));
   String? get description => isEnglish ? descEn : descEs ?? descEn;
   String? get issued => isEnglish ? dateEn : dateEs ?? dateEn;
 }
+
+/// The coins of a series, from the largest.
+const seriesFaces = [200, 100, 50, 20, 10, 5, 2, 1];
+String faceName(int cents) => switch (cents) { 200 => t('2 euros', '2 euros'), 100 => t('1 euro', '1 euro'), 1 => t('1 céntimo', '1 cent'), _ => t('$cents céntimos', '$cents cents') };
+String faceShort(int cents) => cents >= 100 ? '${cents ~/ 100} €' : '$cents c';
+
+final _faceInKey = RegExp(r'-(\d+)c(?:@|$)');
+
+/// What the coin with that key is worth in euros. The key is enough, so it also goes for one the catalogue no longer has.
+double faceOf(String piece) { final m = _faceInKey.firstMatch(piece); return !piece.startsWith('r-') || m == null ? 2 : int.parse(m[1]!) / 100; }
 
 List<Coin> parseCatalogue(String text) => [for (final c in jsonDecode(text)['coins']) Coin.fromJson(c)];
 
@@ -63,8 +76,8 @@ class Piece {
   String get key => mint.isEmpty ? coin.id : '${coin.id}@$mint';
   int? get mintage => mint.isEmpty ? coin.mintage : coin.byMint[mint];
 
-  /// How its coins are named, before their number: "2023 DE J". Two designs of one year, country and mint share it, and so their numbers.
-  String get code => [coin.year, coin.cc, if (mint.isNotEmpty) mint].join(' ');
+  /// How its coins are named, before their number: "2023 DE J", or "2023 DE J 50c" when it is not of 2 euros. Two designs of one year, country and mint share it, and so their numbers.
+  String get code => [coin.year, coin.cc, if (mint.isNotEmpty) mint, if (coin.face != 200) '${coin.face}c'].join(' ');
 }
 
 enum CountBy { design, yearAndMint }
@@ -84,7 +97,7 @@ class Slot {
   Coin get coin => pieces.first.coin;
   late final List<int> years = ({for (final p in pieces) p.coin.year}.toList()..sort());
   String get yearLabel => years.length == 1 ? '${years.first}' : '${years.first}–${years.last}';
-  late final String _text = fold('${countryName(coin.cc)} ${coin.es ?? ''} ${coin.en ?? ''} ${years.join(' ')}');
+  late final String _text = fold('${_countries[coin.cc]?.$1 ?? ''} ${countryNameEn(coin.cc)} ${coin.es ?? ''} ${coin.en ?? ''} ${coin.commemorative ? '' : _ordinaryWords(coin.face)} ${years.join(' ')}');
 
   int count(Map<String, int> owned) => pieces.fold(0, (n, p) => n + (owned[p.key] ?? 0));
 
@@ -107,7 +120,30 @@ class Slot {
   };
 
   /// Every word must appear somewhere: country, year or subject, in either language and without accents.
-  bool matches(String query) => fold(query).split(' ').every(_text.contains);
+  /// A number of one or two digits is a value, so it has to be a whole word: "20" is not in 2005.
+  bool matches(String query) => fold(query).split(' ').every((w) => _value.hasMatch(w) ? _words.contains(w) : _text.contains(w));
+  static final _value = RegExp(r'^\d{1,2}$');
+  late final _words = _text.split(' ').toSet();
+}
+
+String _ordinaryWords(int c) => 'corriente serie ordinary series ${c >= 100 ? '${c ~/ 100} euro euros' : '$c centimo centimos cent cents'}';
+
+/// The eight coins of one country, year and mint, or as many as were issued.
+class YearSet {
+  YearSet(this.cc, this.year, this.mint, this.pieces);
+  final String cc, mint;
+  final int year;
+  final List<Piece> pieces;
+  int have(Map<String, int> owned) => pieces.where((p) => (owned[p.key] ?? 0) > 0).length;
+  bool complete(Map<String, int> owned) => pieces.isNotEmpty && have(owned) == pieces.length;
+}
+
+/// The newest year first and, in it, by country in the order given by the catalogue and by mint.
+List<YearSet> yearSetsOf(Iterable<Coin> coins) {
+  final sets = <(String, int, String), List<Piece>>{};
+  for (final p in piecesOf(coins)) { if (!p.coin.commemorative && !p.coin.id.contains('john-paul')) (sets[(p.coin.cc, p.coin.year, p.mint)] ??= []).add(p); }
+  return [for (final e in sets.entries) YearSet(e.key.$1, e.key.$2, e.key.$3, e.value..sort((a, b) => b.coin.face - a.coin.face))]
+    ..sort((a, b) => a.year != b.year ? b.year - a.year : a.cc != b.cc ? a.cc.compareTo(b.cc) : a.mint.compareTo(b.mint));
 }
 
 const _accents = {
@@ -125,7 +161,7 @@ List<Slot> slotsOf(Iterable<Coin> coins, CountBy by) {
   if (by == CountBy.yearAndMint) return [for (final p in pieces) Slot(p.key, [p])];
   final groups = <String, List<Piece>>{};
   for (final p in pieces) {
-    (groups[p.coin.commemorative ? p.coin.id : 'r-${p.coin.cc}-series-${p.coin.series}'] ??= []).add(p);
+    (groups[p.coin.commemorative ? p.coin.id : 'r-${p.coin.cc}-series-${p.coin.series}-${p.coin.face}'] ??= []).add(p);
   }
   return [for (final g in groups.entries) Slot(g.key, g.value)];
 }
@@ -164,7 +200,7 @@ String rarityRange(Rarity r) {
 /// The completed sales of a coin on eBay. Only the coin is in the address, nothing about the collector.
 Uri salesOf(Slot s) {
   final p = s.pieces.last, mint = s.pieces.length == 1 ? p.mint : '';
-  final words = [t('2 euros', '2 euro'), countryName(p.coin.cc), '${p.coin.year}', if (mint.isNotEmpty) mint].join(' ');
+  final words = [p.coin.face == 200 ? t('2 euros', '2 euro') : p.coin.face == 100 ? '1 euro' : t(p.coin.face == 1 ? '1 céntimo euro' : '${p.coin.face} céntimos euro', '${p.coin.face} euro cent'), countryName(p.coin.cc), '${p.coin.year}', if (mint.isNotEmpty) mint].join(' ');
   return Uri.https(t('www.ebay.es', 'www.ebay.com'), '/sch/i.html', {'_nkw': words, 'LH_Sold': '1', 'LH_Complete': '1'});
 }
 

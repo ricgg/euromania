@@ -26,7 +26,7 @@ void main() {
   });
 
   test('without a condition, or for a proof, a coin counts as 2 euros', () {
-    expect(potentialOf({'unc': 30}, ''), 2); expect(potentialOf({'unc': 30}, 'PP'), 2); expect(potentialOf(null, 'UNC'), 2); expect(potentialOf({'xf': 5}, 'C'), 5);
+    expect(potentialOf({'unc': 30}, '', 2), 2); expect(potentialOf({'unc': 30}, 'PP', 2), 2); expect(potentialOf(null, 'UNC', 0.5), 0.5); expect(potentialOf({'xf': 5}, 'C', 2), 5);
   });
 
   test('coins from before the dates are there from the start', () {

@@ -2,10 +2,12 @@
 
 Usage: python tools/build_catalogue.py <folder>
 The folder holds ecb_<year>_<en|es>.html (European Central Bank, one page per year)
-and nat_<Name>.json (Wikipedia API, wikitext of "<Name> euro coins").
+nat_<Name>.json (Wikipedia API, wikitext of "<Name> euro coins") and it_<CC>.json (the same of the
+Italian "Monete euro ..."), used for the years the first lacks.
 Only facts and the ECB's texts are taken. No coin image is.
 """
 import collections, html, json, os, re, sys, unicodedata
+import italian_tables
 
 SRC, OUT = sys.argv[1], os.path.join(os.path.dirname(__file__), "..", "assets", "catalogue.json")
 CC = {"Andorra": "AD", "Austria": "AT", "Belgium": "BE", "Bulgaria": "BG", "Croatia": "HR", "Cyprus": "CY", "Estonia": "EE",
@@ -17,9 +19,14 @@ NAT = {"Andorran": "AD", "Austrian": "AT", "Belgian": "BE", "Bulgarian": "BG", "
        "Estonian": "EE", "Finnish": "FI", "French": "FR", "German": "DE", "Greek": "GR", "Irish": "IE", "Italian": "IT",
        "Latvian": "LV", "Lithuanian": "LT", "Luxembourgish": "LU", "Maltese": "MT", "Monégasque": "MC", "Portuguese": "PT",
        "Sammarinese": "SM", "Slovak": "SK", "Slovenian": "SI", "Spanish": "ES", "Vatican": "VA"}
-# First year of every national-side design used on the ordinary 2 euro coin.
+# What a series is made of, in cents.
+FACES = [200, 100, 50, 20, 10, 5, 2, 1]
+# First year of every national-side design used on the ordinary coins.
 SERIES = {"ES": [1999, 2010, 2015], "BE": [1999, 2008, 2009, 2014], "NL": [1999, 2014], "MC": [2001, 2006, 2025],
           "VA": [2002, 2005, 2006, 2014, 2017, 2026], "FI": [1999, 2007], "FR": [1999, 2022], "SM": [2002, 2017], "LU": [2002, 2026]}
+# Where not every coin changed at once.
+SERIES_OF = {("FR", 50): [1999, 2024], ("FR", 20): [1999, 2024], ("FR", 10): [1999, 2024], ("FR", 5): [1999], ("FR", 2): [1999], ("FR", 1): [1999]}
+SERIES_OF |= {("ES", f): [1999, 2010] for f in (50, 20, 10, 5, 2, 1)}
 MINTS = {"DE": ["A", "D", "F", "G", "J"]}
 JOINT = {2007, 2009, 2012, 2015, 2022}
 # The ECB's Spanish page lacks these; translated here.
@@ -123,41 +130,56 @@ def cells(row):
     return [c.strip().lstrip("|").strip() for c in out]
 # The table repeats one tiny figure for all eight coins of these sets, with none for the years around: not trusted.
 DOUBTFUL = {("VA", 2002), ("VA", 2008), ("VA", 2009)}
+# The English tables have only the coins in sets here, or a slip of the pen; the Italian ones agree with the mints.
+BETTER = {("FR", 2020), ("FR", 2021), ("FR", 2022), ("DE", 2013)}
 last = {}
+def regular(cc, y, face, **more):
+    # The 2 euro coins came first and kept their names.
+    add(dict(id=f"r-{cc.lower()}-{y}{more.pop('note', '')}" + ("" if face == 200 else f"-{face}c"), cc=cc, year=y, kind="reg", face=None if face == 200 else face, motif="crown", **more))
 for name, cc in NAT.items():
     t = json.load(open(f"{SRC}/nat_{name}.json", encoding="utf-8"))["parse"]["wikitext"]["*"]
     t = re.sub(r"<ref[^>]*/>|<ref.*?</ref>|<!--.*?-->", "", t, flags=re.S)
-    got = {}
+    tables = []
     for tab in re.findall(r"\{\|.*?\n\|\}", t, re.S):
         rows = [cells(r) for r in re.split(r"\n\|-[^\n]*", tab[tab.index("\n"):])]
         head = next((r for r in rows if any(re.search(r"€\s*2[.,]00", c) for c in r)), None)
-        if not head: continue
-        col = next(i for i, c in enumerate(head) if re.search(r"€\s*2[.,]00", c))
-        for r in rows:
-            m = r and re.match(r"(?:\D*\|)?\s*'*((?:19|20)\d\d)'*\s*([ADFGJ])?$", r[0])
-            if not m or len(r) <= col: continue
-            raw = r[col]; val = raw.replace("'", "").strip()
-            if not val or re.search(r"n/a|^[—–-]$", val, re.I): continue
-            sets = "'''" in raw or val.lower() == "s"
-            num = re.sub(r"[^\d.]" if cc == "DE" else r"\D", "", re.sub(r"\{\{.*?\}\}|<.*?>", "", val))
-            n = None if val.lower() == "s" or not num else round(float(num) * 1e6) if cc == "DE" else int(num)
-            if n is None and val.lower() != "s": warn.append(f"cell {cc} {m[1]}: {raw}"); continue
-            if n == 0: continue
-            if (cc, int(m[1])) in DOUBTFUL: n, sets = None, True
-            got.setdefault(int(m[1]), {})[m[2] or ""] = (n, sets)
-    for y, by in sorted(got.items()):
-        starts = [s for s in SERIES.get(cc, [min(got)]) if s <= y]
-        if not starts: warn.append(f"series {cc} {y}"); starts = [y]
-        known = [n for n, _ in by.values() if n]
-        add(dict(id=f"r-{cc.lower()}-{y}", cc=cc, year=y, kind="reg", series=max(starts), mintage=sum(known) if len(known) == len(by) else None,
-                 setsOnly=all(s for _, s in by.values()), mints=[m for m in by if m] or None,
-                 byMint={m: n for m, (n, _) in by.items() if m and n} or None, motif="crown"))
-    last[cc] = (min(got), max(got), len(got)) if got else None
+        if head: tables.append((head, rows))
+    page = f"{SRC}/it_{cc}.json"
+    italian = italian_tables.read(json.load(open(page, encoding="utf-8"))["parse"]["wikitext"]["*"]) if os.path.exists(page) else {}
+    odd = italian.pop("odd", [])
+    if odd: warn.append(f"italian {cc}: {len(odd)} odd, {odd[:3]}")
+    for face in FACES:
+        got = {}; sign = r"€\s*%d[.,]%02d" % divmod(face, 100)
+        for head, rows in tables:
+            col = next(i for i, c in enumerate(head) if re.search(sign, c))
+            for r in rows:
+                m = r and re.match(r"(?:\D*\|)?\s*'*((?:19|20)\d\d)'*\s*([ADFGJ])?$", r[0])
+                if not m or len(r) <= col: continue
+                raw = r[col]; val = raw.replace("'", "").strip()
+                if not val or re.search(r"n/a|^[—–-]$", val, re.I): continue
+                sets = "'''" in raw or val.lower() == "s"
+                num = re.sub(r"[^\d.]" if cc == "DE" else r"\D", "", re.sub(r"\{\{.*?\}\}|<.*?>", "", val))
+                n = None if val.lower() == "s" or not num else round(float(num) * 1e6) if cc == "DE" else int(num)
+                if n is None and val.lower() != "s": warn.append(f"cell {cc} {m[1]} {face}: {raw}"); continue
+                if n == 0: continue
+                if (cc, int(m[1])) in DOUBTFUL: n, sets = None, True
+                got.setdefault(int(m[1]), {})[m[2] or ""] = (n, sets)
+        first = min(got, default=None)
+        for (f, y), by in italian.items():
+            if f == face and (y not in got or (cc, y) in BETTER): got[y] = by
+        for y, by in sorted(got.items()):
+            starts = [s for s in SERIES_OF.get((cc, face), SERIES.get(cc, [first or min(got)])) if s <= y]
+            if not starts: warn.append(f"series {cc} {y} {face}"); starts = [y]
+            known = [n for n, _ in by.values() if n]
+            regular(cc, y, face, series=max(starts), mintage=sum(known) if len(known) == len(by) else None, setsOnly=all(s for _, s in by.values()),
+                    mints=[m for m in by if m] or None, byMint={m: n for m, (n, _) in by.items() if m and n} or None)
+        last[cc, face] = (min(got), max(got), len(got)) if got else None
 # Issued, but missing from the tables: no mintage is claimed for them.
-add(dict(id="r-bg-2026", cc="BG", year=2026, kind="reg", series=2026, motif="crown"))
-add(dict(id="r-va-2005-john-paul-ii", cc="VA", year=2005, kind="reg", series=2002, setsOnly=True, motif="crown"))
+for face in FACES:
+    regular("BG", 2026, face, series=2026)
+    regular("VA", 2005, face, series=2002, setsOnly=True, note="-john-paul-ii")
 json.dump({k: v for k, v in pictures.items() if v}, open(os.path.join(os.path.dirname(__file__), "pictures.json"), "w", encoding="utf-8", newline="\n"), indent=0)
-coins.sort(key=lambda c: (c["year"], c["cc"], c["id"]))
+coins.sort(key=lambda c: (c["year"], c["cc"], c["kind"] == "reg", -c.get("face", 200), c["id"]))
 json.dump(dict(version=1, updated="2026-12-29", coins=coins), open(OUT, "w", encoding="utf-8", newline="\n"), ensure_ascii=False, separators=(",", ":"))
-print(collections.Counter(c["kind"] for c in coins), len(coins), os.path.getsize(OUT)); print("ordinary years", last)
+print(collections.Counter(c["kind"] for c in coins), len(coins), os.path.getsize(OUT)); print("ordinary years", {cc: sorted({v for (c, _), v in last.items() if c == cc}, key=str) for cc in NAT.values()})
 print(collections.Counter(c["motif"] for c in coins if c["kind"] == "comm")); print(*warn, sep="\n")
