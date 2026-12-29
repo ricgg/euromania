@@ -18,6 +18,11 @@ class Filters {
   Show show = Show.all;
   Rarity? rarity;
   Order order = Order.year;
+
+  /// Whether any coin may be hidden. The order hides none, so it does not count and clearing keeps it.
+  bool get active => query.isNotEmpty || scope != Scope.all || show != Show.all || country != null || rarity != null;
+  void clear() { query = ''; scope = Scope.all; show = Show.all; country = null; rarity = null; }
+
   String? country;
 }
 
@@ -102,6 +107,7 @@ class _ExplorerState extends State<Explorer> {
   @override
   void dispose() { search.dispose(); scroll.dispose(); super.dispose(); }
 
+  void clear() { search.clear(); change(f.clear); }
   void change(VoidCallback edit) { setState(edit); if (scroll.hasClients) scroll.jumpTo(0); }
 
   Widget choice<T>(String label, bool active, List<(T, String)> options, ValueChanged<T> pick) => MenuAnchor(
@@ -140,6 +146,7 @@ class _ExplorerState extends State<Explorer> {
         trailing: [if (f.query.isNotEmpty) IconButton(tooltip: t('Borrar', 'Clear'), icon: const Icon(Icons.close), onPressed: () { search.clear(); change(() => f.query = ''); })],
       )),
       Align(alignment: Alignment.centerLeft, child: SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16), child: Row(spacing: 8, children: [
+        if (f.active) ActionChip(avatar: const Icon(Icons.filter_alt_off), label: Text(t('Borrar filtros', 'Clear filters')), onPressed: clear),
         choice<String?>(f.country == null ? t('País', 'Country') : '${flag(f.country!)} ${countryName(f.country!)}', f.country != null,
           [(null, t('Todos los países', 'All countries')), for (final c in countries) (c, '${flag(c)}  ${countryName(c)}')], (v) => f.country = v),
         choice<Show>(f.show == Show.all ? (friend ? t('Tiene / Faltan', 'Owned / Missing') : t('Tengo / Faltan', 'Owned / Missing')) : showName(f.show, friend: friend), f.show != Show.all, [for (final v in Show.values) (v, showName(v, friend: friend))], (v) => f.show = v),
@@ -149,7 +156,9 @@ class _ExplorerState extends State<Explorer> {
         IconButton(tooltip: t('Qué significa la rareza', 'What rarity means'), icon: const Icon(Icons.info_outline), onPressed: () => showRarityInfo(context, f.rarity)),
       ]))),
       Expanded(child: list.isEmpty
-        ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(t('Ninguna moneda con estos filtros', 'No coins match these filters'), textAlign: TextAlign.center)))
+        ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Column(mainAxisSize: MainAxisSize.min, spacing: 12, children: [
+            Text(t('Ninguna moneda con estos filtros', 'No coins match these filters'), textAlign: TextAlign.center),
+            FilledButton.tonal(onPressed: clear, child: Text(t('Ver todas las monedas', 'Show all coins')))])))
         : LayoutBuilder(builder: (_, box) {
             const gap = 8.0, side = 12.0;
             final columns = ((box.maxWidth - 2 * side + gap) / (112 + gap)).floor().clamp(2, 12);

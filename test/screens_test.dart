@@ -70,6 +70,19 @@ void main() {
     expect(find.text('Hasta 25.000'), findsOneWidget); expect(find.text('Más de 2.000.000'), findsOneWidget);
   });
 
+  testWidgets('one button clears every filter', (tester) async {
+    await pump(tester);
+    Future<void> press(Finder f) async { await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }
+    expect(find.text('Borrar filtros'), findsNothing);
+    await tester.enterText(find.byType(TextField).first, 'chipre'); await tester.pumpAndSettle();
+    await press(find.text('Rareza')); await press(find.textContaining('Muy rara  ·'));
+    await press(find.text('Borrar filtros'));
+    expect(find.text('Borrar filtros'), findsNothing); expect(find.text('chipre'), findsNothing); expect(find.textContaining('2026  ·'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'zzzz'); await tester.pumpAndSettle();
+    await press(find.text('Ver todas las monedas'));
+    expect(find.textContaining('2026  ·'), findsOneWidget);
+  });
+
   testWidgets('the way of counting changes the total and keeps the coins', (tester) async {
     final s = await pump(tester);
     final before = s.slots.length;
