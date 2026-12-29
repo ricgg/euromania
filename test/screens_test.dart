@@ -110,6 +110,7 @@ void main() {
     await tester.enterText(find.byType(TextField).first, 'chipre'); await tester.pumpAndSettle();
     await press(find.text('Rareza')); await press(find.textContaining('Muy rara  ·'));
     await press(find.text('Borrar filtros'));
+    expect(tester.testTextInput.isVisible, isFalse, reason: 'the keyboard must not cover the tabs');
     expect(find.text('Borrar filtros'), findsNothing); expect(find.text('chipre'), findsNothing); expect(find.textContaining('2026  ·'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'zzzz'); await tester.pumpAndSettle();
     await press(find.text('Ver todas las monedas'));

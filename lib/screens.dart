@@ -113,7 +113,7 @@ class _ExplorerState extends State<Explorer> {
   @override
   void dispose() { search.dispose(); scroll.dispose(); super.dispose(); }
 
-  void clear() { search.clear(); change(f.clear); }
+  void clear() { search.clear(); FocusManager.instance.primaryFocus?.unfocus(); change(f.clear); }
   void change(VoidCallback edit) { setState(edit); if (scroll.hasClients) scroll.jumpTo(0); }
 
   Widget choice<T>(String label, bool active, List<(T, String)> options, ValueChanged<T> pick) => MenuAnchor(
