@@ -37,8 +37,8 @@ List<ValuePoint> valueHistory(Iterable<Item> items, PriceLog log, DateTime now) 
     for (final p in pieces) for (final e in log[p] ?? const <(DateTime, Map<String, double>)>[]) dayOf(e.$1),
     today,
   }.where((d) => !d.isAfter(today)).toList()..sort();
-  // It starts from nothing, so the first coins are seen to arrive.
-  if (dated.length == items.length) days.insert(0, DateTime(days.first.year, days.first.month, days.first.day - 1));
+  // It starts the day before, with nothing or with the coins that have no date, so the first ones are seen to arrive.
+  days.insert(0, DateTime(days.first.year, days.first.month, days.first.day - 1));
   return [for (final d in days) _at(d, items, log)];
 }
 

@@ -26,8 +26,8 @@ void main() {
 
   test('coins from before the dates are there from the start', () {
     final l = valueHistory([const Item('0', 'a', 0), ...items], const {}, now);
-    expect((l.first.day, l.first.coins), (DateTime(2027, 1, 5), 2)); expect(l.last.coins, 4);
-    expect(valueHistory([const Item('0', 'a', 0)], const {}, now).single.coins, 1); expect(valueHistory([], const {}, now), isEmpty);
+    expect([for (final p in l.take(2)) (p.day, p.coins)], [(DateTime(2027, 1, 4), 1), (DateTime(2027, 1, 5), 2)]); expect(l.last.coins, 4);
+    expect(valueHistory([const Item('0', 'a', 0)], const {}, now).map((p) => p.coins), [1, 1]); expect(valueHistory([], const {}, now), isEmpty);
   });
 
   test('a span begins with how things stood', () {
