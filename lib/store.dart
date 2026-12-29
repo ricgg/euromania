@@ -71,6 +71,7 @@ class Store extends ChangeNotifier {
 
   Future<void> open() async {
     _prefs = await SharedPreferences.getInstance();
+    language.value = switch (_prefs.getString('language')) { final v? when v == 'es' || v == 'en' => v, _ => null };
     _photos = await Directory('${(await getApplicationDocumentsDirectory()).path}/photos').create(recursive: true);
     _db = await openDatabase('euromania.db', version: dbVersion, onCreate: (db, v) => migrate(db, 0, v), onUpgrade: migrate);
     coins = await compute(parseCatalogue, await rootBundle.loadString('assets/catalogue.json', cache: false));
@@ -239,6 +240,11 @@ class Store extends ChangeNotifier {
   bool isStale(Piece p) => (prices[p.key]?.age ?? refreshDays) >= refreshDays;
 
   /// Whether opening a coin asks for its price. Off at first: each coin uses up some of the monthly allowance.
+  Future<void> setLanguage(String? v) async {
+    if (v == null) { await _prefs.remove('language'); } else { await _prefs.setString('language', v); }
+    language.value = v;
+  }
+
   bool get autoPrice => _prefs.getBool('autoPrice') ?? false;
   Future<void> setAutoPrice(bool v) async { await _prefs.setBool('autoPrice', v); _asked.clear(); notifyListeners(); }
 

@@ -4,6 +4,7 @@ import 'package:euromania/domain.dart';
 import 'package:euromania/europe_map.dart';
 import 'package:euromania/item_page.dart';
 import 'package:euromania/items.dart';
+import 'package:euromania/main.dart';
 import 'package:euromania/nav_pill.dart';
 import 'package:euromania/prices.dart';
 import 'package:euromania/screens.dart';
@@ -34,6 +35,8 @@ class MemoryStore extends Store {
   bool profiles = true;
   @override
   Future<void> setProfiles(bool v) async { profiles = v; notifyListeners(); }
+  @override
+  Future<void> setLanguage(String? v) async => language.value = v;
   Trouble? answer;
   final tried = <String>[];
   @override
@@ -425,5 +428,21 @@ void main() {
     expect(tester.getTopRight(find.byType(RarityChip)).dx, closeTo(tester.getTopRight(find.text('20.000')).dx, 0.5));
     await tester.tap(find.byType(RarityChip)); await tester.pumpAndSettle();
     expect(find.byType(RarityChip), findsNWidgets(6));
+  });
+
+  testWidgets('the language can be picked, and changes at once everywhere', (tester) async {
+    tester.view..physicalSize = const Size(360, 740)..devicePixelRatio = 1; addTearDown(tester.view.reset);
+    languageForTests = null; addTearDown(() { language.value = null; languageForTests = 'es'; });
+    tester.platformDispatcher.localesTestValue = const [Locale('en', 'US')]; addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpWidget(Euromania(MemoryStore(CountBy.yearAndMint))); await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings')); await tester.pumpAndSettle();
+    expect(find.text('Language · Idioma'), findsOneWidget);
+    await tester.tap(find.text('Español')); await tester.pumpAndSettle();
+    expect(find.text('Idioma · Language'), findsOneWidget); expect(find.text('Settings'), findsNothing); expect(find.text('Ajustes'), findsNWidgets(2));
+    for (final tab in ['Mi colección', 'Amigos', 'Explorar']) { await tester.tap(find.text(tab).last); await tester.pumpAndSettle(); expect(find.text(tab), findsNWidgets(2)); }
+    expect(find.text('Germany'), findsNothing); expect(find.textContaining('Alemania'), findsWidgets);
+    expect(MaterialLocalizations.of(tester.element(find.byType(Home))).cancelButtonLabel, 'Cancelar');
+    await tester.tap(find.text('Ajustes')); await tester.pumpAndSettle(); await tester.tap(find.text('El del móvil')); await tester.pumpAndSettle();
+    expect(find.text('Settings'), findsNWidgets(2));
   });
 }

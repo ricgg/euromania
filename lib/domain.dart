@@ -1,12 +1,17 @@
 import 'dart:convert';
 import 'dart:ui' show PlatformDispatcher;
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
+
 import 'package:intl/intl.dart';
 
-/// Set only by tests; otherwise the phone's language decides.
+/// Set only by tests.
 String? languageForTests;
 
-bool get isEnglish => (languageForTests ?? PlatformDispatcher.instance.locale.languageCode) != 'es';
+/// The language picked in the settings, 'es' or 'en'. When null, the phone's decides.
+final language = ValueNotifier<String?>(null);
+
+bool get isEnglish => (languageForTests ?? language.value ?? PlatformDispatcher.instance.locale.languageCode) != 'es';
 
 /// Every text on screen goes through here, in both languages.
 String t(String es, String en) => isEnglish ? en : es;

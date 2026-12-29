@@ -807,6 +807,11 @@ class SettingsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListView(padding: _page(context), children: [
     PageTitle(t('Ajustes', 'Settings')),
+    // In both languages and first, to be found by whoever does not read the one it is in.
+    SectionTitle(t('Idioma · Language', 'Language · Idioma')),
+    ValueListenableBuilder(valueListenable: language, builder: (_, picked, _) => Segments<String?>(value: picked, onChanged: store.setLanguage,
+      options: [(null, t('El del móvil', "Phone's"), t('El idioma del móvil', "The phone's language")), ('es', 'Español', 'Español'), ('en', 'English', 'English')])),
+    const SizedBox(height: gapL),
     SectionTitle(t('Qué cuenta como una moneda', 'What counts as one coin')),
     RadioGroup<CountBy>(groupValue: store.countBy, onChanged: (v) { if (v != null) store.setCountBy(v); }, child: Group(children: [
       RadioListTile(value: CountBy.design, title: Text(t('Por diseño', 'By design')), subtitle: Text(t('Con una basta, sea del año o la ceca que sea.', 'One is enough, whatever its year or mint.'))),
