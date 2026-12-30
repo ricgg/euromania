@@ -46,9 +46,9 @@ const _friend = 'CREATE TABLE friend(id TEXT PRIMARY KEY, name TEXT NOT NULL, se
 const _price = 'CREATE TABLE price(piece TEXT PRIMARY KEY, typeId INTEGER NOT NULL, title TEXT NOT NULL, prices TEXT NOT NULL, at INTEGER NOT NULL)';
 const _item = 'CREATE TABLE item(id TEXT PRIMARY KEY, piece TEXT NOT NULL, added INTEGER NOT NULL, grade TEXT NOT NULL, how TEXT NOT NULL, giver TEXT NOT NULL, place TEXT NOT NULL, acquired TEXT NOT NULL, note TEXT NOT NULL, photos TEXT NOT NULL)';
 
-const dbVersion = 7;
+const dbVersion = 8;
 
-/// 1: a quantity for each piece ("owned"). 2: prices. 3: an item for each coin. 4: friends by ID. 5: Numista's number for each year and mint. 6: the prices of the past. 7: a number for each coin.
+/// 1: a quantity for each piece ("owned"). 2: prices. 3: an item for each coin. 4: friends by ID. 5: Numista's number for each year and mint. 6: the prices of the past. 7: a number for each coin. 8: the user's own collections.
 Future<void> migrate(Database db, int from, int _) async {
   if (from < 1) { await db.execute(_owned); await db.execute(_friend); }
   if (from < 2) await db.execute(_price);
@@ -73,4 +73,8 @@ Future<void> migrate(Database db, int from, int _) async {
   }
   // The numbers are given on opening: they take the catalogue.
   if (from < 7) await db.execute('ALTER TABLE item ADD COLUMN number INTEGER NOT NULL DEFAULT 0');
+  if (from < 8) {
+    await db.execute('CREATE TABLE own_collection(id TEXT PRIMARY KEY, name TEXT NOT NULL, added INTEGER NOT NULL)');
+    await db.execute('CREATE TABLE own_coin(id TEXT PRIMARY KEY, collection TEXT NOT NULL, added INTEGER NOT NULL, data TEXT NOT NULL)');
+  }
 }

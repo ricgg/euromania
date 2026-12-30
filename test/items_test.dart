@@ -1,4 +1,5 @@
 import 'package:euromania/items.dart';
+import 'package:euromania/own.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -36,9 +37,22 @@ void main() {
     });
   }
 
+  test('amounts are read as people write them', () {
+    expect([for (final x in ['12', '12,50', '12.5', '1.234,5', '1,234.50', '1.234', '1.234.567', '0,125', ' 3 € ', '', 'doce', '-3', ',5']) parseAmount(x)], [12, 12.5, 12.5, 1234.5, 1234.5, 1234, 1234567, 0.125, 3, null, null, null, null]);
+  });
+
+  test('own coins are put in order, those without a year last', () {
+    OwnCoin c(String n, int at, String y, [double? v]) => OwnCoin(n, 'c', at, n, year: y, value: v);
+    final l = [c('b', 1, '1957 (*75)', 3), c('Á', 2, ''), c('c', 3, '1870', 9)];
+    expect([for (final o in OwnOrder.values) sorted(l, o).map((x) => x.name).join()], ['cÁb', 'cbÁ', 'Ábc', 'cbÁ']);
+  });
+
   test('a new database has every table and an item survives it', () async {
     final db = await factory.openDatabase(inMemoryDatabasePath, options: OpenDatabaseOptions(version: dbVersion, onCreate: (db, v) => migrate(db, 0, v)));
     const i = Item('1', 'a', 5, grade: 'PP', how: 'gift', from: 'Ana', place: 'Roma', when: '2021', note: 'n', photos: ['p', 'q']);
+    const own = OwnCoin('2', 'c', 6, '100 pesetas', country: 'España', year: '1966', metal: 'silver', grade: 'BU', count: 0, value: 12.5, photos: ['z']);
+    await db.insert('own_coin', own.toRow()); await db.insert('own_collection', const OwnCollection('c', 'Plata', 1).toRow());
+    expect(OwnCoin.fromRow((await db.query('own_coin')).single).toRow(), own.toRow()); expect(OwnCollection.fromRow((await db.query('own_collection')).single).name, 'Plata');
     await db.insert('item', i.toRow());
     expect(Item.fromRow((await db.query('item')).single).toRow(), i.toRow());
     await db.close();

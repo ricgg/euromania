@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:euromania/coin_crop.dart';
+import 'package:euromania/crop_page.dart';
 import 'package:euromania/domain.dart';
 import 'package:euromania/europe_map.dart';
 import 'package:euromania/filters.dart';
@@ -7,6 +10,7 @@ import 'package:euromania/item_page.dart';
 import 'package:euromania/items.dart';
 import 'package:euromania/main.dart';
 import 'package:euromania/nav_pill.dart';
+import 'package:euromania/own_pages.dart';
 import 'package:euromania/prices.dart';
 import 'package:euromania/screens.dart';
 import 'package:euromania/series_page.dart';
@@ -77,6 +81,21 @@ class MemoryStore extends Store {
   Future<void> write(Item i) async {}
   @override
   Future<void> erase(Item i) async {}
+  @override
+  Future<void> put(String table, Map<String, Object?> row) async {}
+  @override
+  Future<void> drop(String table, String id) async {}
+  @override
+  bool cropPhotos = true;
+  @override
+  Future<void> setCropPhotos(bool v) async { cropPhotos = v; notifyListeners(); }
+  final deleted = <String>[];
+  @override
+  Future<String> keepPhoto(String path) async => 'kept $path';
+  @override
+  Future<void> deletePhoto(String file) async => deleted.add(file);
+  @override
+  File photo(String file) => File('none/$file');
 }
 
 void main() {
@@ -92,6 +111,56 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Home(s)));
     return s;
   }
+
+  testWidgets('a collection of my own can be made, filled, changed and deleted', (tester) async {
+    final s = await pump(tester, scale: 1.3);
+    Future<void> press(Finder f) async { await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }
+    Finder field(String label) => find.widgetWithText(TextField, label);
+    Future<void> write(String label, String text) async { await tester.ensureVisible(field(label)); await tester.enterText(field(label), text); await tester.pumpAndSettle(); }
+    await tester.tap(find.text('Mi colección').last); await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Crear una colección'), 200, scrollable: find.byType(Scrollable).last);
+    await press(find.text('Crear una colección')); await press(find.text('Pesetas')); await press(find.text('Crear'));
+    expect(find.text('Pesetas'), findsOneWidget);
+    // Nothing without a name, nor with a value that is not one.
+    await press(find.text('Añadir moneda')); await press(find.text('Guardar')); expect(find.text('Hace falta un nombre'), findsOneWidget); expect(s.ownCoins, isEmpty);
+    await write('Nombre o valor', '100 pesetas'); await write('País', 'España'); await write('Año', '1966'); await write('Valor de cada una, en euros', 'mucho');
+    await press(find.text('Guardar')); expect(s.ownCoins, isEmpty);
+    await write('Valor de cada una, en euros', '12,50'); await press(find.byTooltip('Una más')); await press(find.text('Plata')); await press(find.text('Guardar'));
+    expect(find.text('100 pesetas  ×2'), findsOneWidget); expect(find.text('España · 1966 · Plata'), findsOneWidget); expect(s.ownCoins.values.single.worth, 25);
+    // Leaving with changes asks first.
+    await press(find.text('100 pesetas  ×2')); await write('Año', '1967'); await tester.pageBack(); await tester.pumpAndSettle();
+    expect(find.text('¿Salir sin guardar los cambios?'), findsOneWidget); await press(find.text('Salir')); expect(s.ownCoins.values.single.year, '1966');
+    // One to look for.
+    await press(find.text('Añadir moneda')); await write('Nombre o valor', '5 duros'); await press(find.byTooltip('Una menos')); await press(find.text('Guardar'));
+    expect(find.text('Me falta'), findsOneWidget); await press(find.text('Tengo')); expect(find.text('5 duros'), findsNothing);
+    // The euro album does not know about them.
+    expect(s.owned, isEmpty); expect(s.worth.total, 0);
+    // Photos: kept in order, and the ones left out are deleted.
+    final c = s.ownCoins.values.first;
+    await s.saveCoin(c, [(kept: false, at: 'a'), (kept: false, at: 'b')]); await s.saveCoin(s.ownCoins[c.id]!, [(kept: true, at: 'kept b')]);
+    expect(s.ownCoins[c.id]!.photos, ['kept b']); expect(s.deleted, ['kept a']);
+    await tester.pumpAndSettle();
+    await press(find.byTooltip('Más')); await press(find.text('Borrar la colección')); await press(find.text('Borrar'));
+    expect(s.ownCollections, isEmpty); expect(s.ownCoins, isEmpty); expect(s.deleted, ['kept a', 'kept b']);
+    expect(find.text('Crear una colección'), findsOneWidget);
+  });
+
+  testWidgets('the crop can be put right, skipped or left, and switched off', (tester) async {
+    final s = await pump(tester, scale: 1.3);
+    Circle? cut; String? kept = 'nothing yet';
+    Future<void> open(Circle? coin) async {
+      final at = tester.element(find.byType(Home));
+      unawaited(Navigator.push<String>(at, MaterialPageRoute(builder: (_) => CropPage('none.jpg', find: (_) async => (width: 1000, height: 1000, coin: coin), cut: (job) async { cut = job.$3; return true; }))).then((v) => kept = v));
+      await tester.pumpAndSettle();
+    }
+    await open(const Circle(400, 500, 200)); await tester.drag(find.byType(Image).last, const Offset(60, 0), warnIfMissed: false); await tester.pumpAndSettle();
+    await tester.tap(find.text('Recortar')); await tester.pumpAndSettle();
+    expect(cut!.x, greaterThan(440)); expect(cut!.r, 200); expect(kept, startsWith('none.jpg.'));
+    await open(null); expect(find.textContaining('No veo bien el borde'), findsOneWidget); await tester.tap(find.text('Dejar como está')); await tester.pumpAndSettle(); expect(kept, 'none.jpg');
+    await open(null); await tester.pageBack(); await tester.pumpAndSettle(); expect(kept, isNull);
+    unawaited(Navigator.push(tester.element(find.byType(Home)), MaterialPageRoute<void>(builder: (_) => OwnCoinPage(s, 'c')))); await tester.pumpAndSettle();
+    await tester.tap(find.bySemanticsLabel('Añadir fotos')); await tester.pumpAndSettle(); await tester.tap(find.text('Recortar y mejorar')); await tester.pumpAndSettle(); expect(s.cropPhotos, isFalse);
+  });
 
   testWidgets('a coin found by search can be added and removed', (tester) async {
     final s = await pump(tester);
@@ -151,8 +220,9 @@ void main() {
     final s = await pump(tester);
     await s.addItem(s.coins.firstWhere((c) => c.id.startsWith('c-2024-cy')).id);
     await tester.tap(find.text('Mi colección').last); await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Chipre'), 100, scrollable: find.byType(Scrollable).last);
     expect(find.text('Chipre'), findsOneWidget); expect(find.text('1/9'), findsOneWidget);
-    await tester.tap(find.text('Por año')); await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Por año')); await tester.pumpAndSettle(); await tester.tap(find.text('Por año')); await tester.pumpAndSettle();
     expect(find.text('Chipre'), findsNothing);
     final of2024 = s.slots.where((x) => x.coin.commemorative && x.years.last == 2024).length;
     await tester.scrollUntilVisible(find.text('1/$of2024'), 100, scrollable: find.byType(Scrollable).last);
@@ -270,7 +340,7 @@ void main() {
       await s.save(s.items['cheap']!);
       await tester.tap(find.text('Mi colección').last); await tester.pumpAndSettle();
       Future<List<double>> tops(List<String> texts) async => [for (final x in texts) tester.getTopLeft(find.text(x)).dy];
-      tester.view.physicalSize = const Size(360, 3000); await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(360, 4000); await tester.pumpAndSettle();
       await tester.tap(find.text('Por valor')); await tester.pumpAndSettle();
       final value = await tops(['800,00\u00a0€', '700,00\u00a0€', '3,00\u00a0€', '—']); expect(value, [...value]..sort());
       expect(find.text('Sin estado'), findsOneWidget);

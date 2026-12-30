@@ -1,9 +1,9 @@
-import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'coin_art.dart';
 import 'domain.dart';
 import 'items.dart';
+import 'photos.dart';
 import 'store.dart';
 
 /// The details of one coin of the collection. Everything is optional and kept as it is typed.
@@ -34,38 +34,12 @@ class _ItemPageState extends State<ItemPage> {
 
   Future<void> addPhotos() async {
     final messenger = ScaffoldMessenger.of(context);
-    final camera = await showModalBottomSheet<bool>(context: context, showDragHandle: true, builder: (c) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      ListTile(leading: const Icon(Icons.photo_camera), title: Text(t('Hacer una foto', 'Take a photo')), onTap: () => Navigator.pop(c, true)),
-      ListTile(leading: const Icon(Icons.photo_library), title: Text(t('Elegir de la galería', 'Choose from the gallery')), onTap: () => Navigator.pop(c, false)),
-    ])));
-    if (camera == null) return;
-    try {
-      final pick = ImagePicker();
-      final x = camera ? [?await pick.pickImage(source: ImageSource.camera, maxWidth: 1600, maxHeight: 1600, imageQuality: 88)] : await pick.pickMultiImage(maxWidth: 1600, maxHeight: 1600, imageQuality: 88);
-      await s.addPhotos(widget.id, [for (final f in x) f.path]);
-    } catch (_) {
-      messenger.showSnackBar(SnackBar(content: Text(t('No se ha podido guardar la foto', 'The photo could not be saved'))));
-    }
+    try { await s.addPhotos(widget.id, await pickPhotos(context, s)); } catch (_) { photoFailed(messenger); }
   }
-
-  void open(String photo) => showDialog<void>(context: context, builder: (c) => Dialog.fullscreen(backgroundColor: Colors.black, child: SafeArea(child: Stack(children: [
-    Positioned.fill(child: InteractiveViewer(maxScale: 6, child: Image.file(s.photo(photo)))),
-    Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-      IconButton.filledTonal(tooltip: t('Cerrar', 'Close'), onPressed: () => Navigator.pop(c), icon: const Icon(Icons.close)),
-      IconButton.filledTonal(tooltip: t('Borrar foto', 'Delete photo'), onPressed: () async {
-        if (await confirm(t('¿Borrar esta foto?', 'Delete this photo?')) && c.mounted) { Navigator.pop(c); await s.removePhoto(widget.id, photo); }
-      }, icon: const Icon(Icons.delete_outline)),
-    ]),
-  ]))));
-
-  Future<bool> confirm(String question) async => await showDialog<bool>(context: context, builder: (c) => AlertDialog(title: Text(question), actions: [
-    TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('Cancelar', 'Cancel'))),
-    TextButton(onPressed: () => Navigator.pop(c, true), child: Text(t('Borrar', 'Delete'))),
-  ])) ?? false;
 
   Future<void> remove() async {
     final navigator = Navigator.of(context);
-    if (!await confirm(t('¿Quitar esta moneda de tu colección? Se borran también sus datos y sus fotos.', 'Remove this coin from your collection? Its details and photos are deleted too.'))) return;
+    if (!await confirm(context, t('¿Quitar esta moneda de tu colección? Se borran también sus datos y sus fotos.', 'Remove this coin from your collection? Its details and photos are deleted too.'))) return;
     navigator.pop();
     await s.deleteItem(widget.id);
   }
@@ -97,12 +71,7 @@ class _ItemPageState extends State<ItemPage> {
         ],
         title(t('Estado', 'Condition')), chips(grades, i.grade, (x, v) => x.copyWith(grade: v)),
         title(t('Mis fotos', 'My photos')),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final p in i.photos) Semantics(button: true, label: t('Ver foto', 'View photo'), child: InkWell(onTap: () => open(p), child: ClipRRect(borderRadius: BorderRadius.circular(18),
-            child: Image.file(s.photo(p), width: 96, height: 96, fit: BoxFit.cover, cacheWidth: 300, errorBuilder: (_, _, _) => const SizedBox.square(dimension: 96, child: Icon(Icons.broken_image)))))),
-          SizedBox.square(dimension: 96, child: OutlinedButton(style: OutlinedButton.styleFrom(padding: EdgeInsets.zero, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
-            onPressed: addPhotos, child: Icon(Icons.add_a_photo_outlined, semanticLabel: t('Añadir fotos', 'Add photos')))),
-        ]),
+        PhotoRow(files: [for (final p in i.photos) s.photo(p)], onAdd: addPhotos, onOpen: (n) => openPhoto(context, s.photo(i.photos[n]), onDelete: () => s.removePhoto(widget.id, i.photos[n]))),
         title(t('Cómo la conseguí', 'How I got it')), chips(hows, i.how, (x, v) => x.copyWith(how: v)),
         field(from, t('¿Quién me la dio o vendió?', 'Who gave or sold it to me?'), (x, v) => x.copyWith(from: v)),
         field(when, t('¿Cuándo? Año o fecha', 'When? Year or date'), (x, v) => x.copyWith(when: v)),

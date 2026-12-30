@@ -16,6 +16,7 @@ import 'domain.dart';
 import 'europe_map.dart';
 import 'items.dart';
 import 'live.dart';
+import 'own.dart';
 import 'prices.dart';
 import 'stats.dart';
 
@@ -118,6 +119,8 @@ class Store extends ChangeNotifier {
       (priceLog[r['piece'] as String] ??= []).add((DateTime.fromMillisecondsSinceEpoch(r['at'] as int), {for (final e in (jsonDecode(r['prices'] as String) as Map).entries) e.key as String: (e.value as num).toDouble()}));
     }
     numistaKey = await _secret('numista', failed: () => keyUnreadable = true) ?? '';
+    ownCollections = [for (final r in await _db.query('own_collection', orderBy: 'added')) OwnCollection.fromRow(r)];
+    ownCoins = {for (final r in await _db.query('own_coin', orderBy: 'added')) r['id'] as String: OwnCoin.fromRow(r)};
     await _loadFriends();
     _fill();
     _count();
@@ -219,6 +222,62 @@ class Store extends ChangeNotifier {
   }
 
   Future<void> _deletePhoto(String file) async { final f = photo(file); if (await f.exists()) await f.delete(); }
+
+  /// Whether new photos are cut to the coin, on the same ground and with the same light.
+  bool get cropPhotos => _prefs.getBool('cropPhotos') ?? true;
+  Future<void> setCropPhotos(bool v) async { await _prefs.setBool('cropPhotos', v); notifyListeners(); }
+
+  // The user's own collections, apart from the euro one: none of it is shared.
+
+  List<OwnCollection> ownCollections = [];
+  Map<String, OwnCoin> ownCoins = {};
+  List<OwnCoin> coinsOf(String collection) => [for (final c in ownCoins.values) if (c.collection == collection) c];
+
+  @protected
+  Future<void> put(String table, Map<String, Object?> row) => _db.insert(table, row, conflictAlgorithm: ConflictAlgorithm.replace);
+  @protected
+  Future<void> drop(String table, String id) => _db.delete(table, where: 'id = ?', whereArgs: [id]);
+
+  /// Copies a photo inside the app and gives back its name.
+  @protected
+  Future<String> keepPhoto(String path) async { final f = '${newId()}.jpg'; await File(path).copy(photo(f).path); return f; }
+  @protected
+  Future<void> deletePhoto(String file) => _deletePhoto(file);
+
+  Future<OwnCollection> createCollection(String name) async { final c = OwnCollection(newId(), name, DateTime.now().millisecondsSinceEpoch); await saveCollection(c); return c; }
+
+  Future<void> saveCollection(OwnCollection c) async {
+    await put('own_collection', c.toRow());
+    final at = ownCollections.indexWhere((x) => x.id == c.id);
+    ownCollections = [...ownCollections];
+    if (at < 0) { ownCollections.add(c); } else { ownCollections[at] = c; }
+    notifyListeners();
+  }
+
+  Future<void> deleteCollection(String id) async {
+    for (final c in coinsOf(id)) { await deleteCoin(c.id); }
+    await drop('own_collection', id);
+    ownCollections = [for (final c in ownCollections) if (c.id != id) c];
+    notifyListeners();
+  }
+
+  /// With its photos in order: those already kept, by name, and the new ones, by path. A photo left out is deleted once the coin is safe.
+  Future<void> saveCoin(OwnCoin coin, List<({bool kept, String at})> photos) async {
+    final files = [for (final p in photos) p.kept ? p.at : await keepPhoto(p.at)];
+    final c = coin.withPhotos(files), before = ownCoins[c.id]?.photos ?? const <String>[];
+    await put('own_coin', c.toRow());
+    ownCoins[c.id] = c;
+    notifyListeners();
+    for (final p in before) { if (!files.contains(p)) await deletePhoto(p); }
+  }
+
+  Future<void> deleteCoin(String id) async {
+    final c = ownCoins.remove(id);
+    if (c == null) return;
+    notifyListeners();
+    await drop('own_coin', id);
+    for (final p in c.photos) { await deletePhoto(p); }
+  }
 
   Future<File> exportFile() async {
     final c = _mine(await _ownerId());

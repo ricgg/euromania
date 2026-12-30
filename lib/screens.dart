@@ -15,6 +15,7 @@ import 'items.dart';
 import 'live.dart';
 import 'nav_pill.dart';
 import 'numista_page.dart';
+import 'own_pages.dart';
 import 'prices.dart';
 import 'stats.dart';
 import 'stats_page.dart';
@@ -321,6 +322,9 @@ class _CollectionViewState extends State<CollectionView> {
         Icon(Icons.chevron_right_rounded, color: colors.onSurfaceVariant),
       ])),
       const SizedBox(height: 20),
+      OwnCollections(widget.store),
+      const SizedBox(height: gapL),
+      SectionTitle(t('Mis euros', 'My euros')),
       Segments(options: [for (final (v, name) in [
         (_View.country, t('Por país', 'By country')), (_View.year, t('Por año', 'By year')), (_View.value, t('Por valor', 'By value')), (_View.rarity, t('Por rareza', 'By rarity')),
       ]) (v, name, name)], value: view, onChanged: (v) => setState(() => view = v)),
