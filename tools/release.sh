@@ -18,7 +18,8 @@ CLEAN="${CLEAN:-../euromania-release}"
 [ -d "$CLEAN/.git" ] || git clone -q "$(git remote get-url origin)" "$CLEAN"
 git -C "$CLEAN" fetch -q; git -C "$CLEAN" checkout -q --detach "$(git rev-parse HEAD)"; git -C "$CLEAN" clean -fdxq -e build -e .dart_tool -e .gradle
 APK="$CLEAN/build/app/outputs/flutter-apk/app-release.apk"; rm -f "$APK"
-(cd "$CLEAN" && "$FLUTTER" build apk --release --target-platform android-arm64)
+# All the icons go in, some 500 KB: Windows may block the tool that trims them (font-subset.exe).
+(cd "$CLEAN" && "$FLUTTER" build apk --release --target-platform android-arm64 --no-tree-shake-icons)
 PICTURES=$(unzip -l "$APK" | grep -c 'assets/coins/.*\.webp' || true)
 [ "$PICTURES" = 0 ] || { echo "It has $PICTURES coin pictures in it: not published"; exit 1; }
 cp "$APK" "$CLEAN/build/euromania.apk"
