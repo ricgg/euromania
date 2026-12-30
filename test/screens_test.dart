@@ -195,6 +195,14 @@ void main() {
     await s.deleteCoin(coin().id); expect(s.prices, isEmpty);
   });
 
+  testWidgets('the settings offer the backup and the privacy policy', (tester) async {
+    await pump(tester, scale: 1.6);
+    await tester.tap(find.text('Ajustes').last); await tester.pumpAndSettle();
+    for (final x in ['Guardar una copia', 'Importar una copia', 'Privacidad']) { await tester.scrollUntilVisible(find.text(x), 200, scrollable: find.byType(Scrollable).last); }
+    await tester.ensureVisible(find.text('Privacidad')); await tester.pumpAndSettle(); await tester.tap(find.text('Privacidad')); await tester.pumpAndSettle();
+    expect(find.text('En resumen'), findsOneWidget);
+  });
+
   testWidgets('the crop can be put right, skipped or left, and switched off', (tester) async {
     final s = await pump(tester, scale: 1.3);
     Circle? cut; String? kept = 'nothing yet';

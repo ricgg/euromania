@@ -1,8 +1,15 @@
+import java.util.Base64
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Built with --dart-define=STORE=true: for Google Play, without updating itself and signed with the key in key.properties.
+val shop = (findProperty("dart-defines") as String? ?: "").split(",").filter { it.isNotEmpty() }.any { String(Base64.getDecoder().decode(it)) == "STORE=true" }
+val uploadKey = Properties().apply { rootProject.file("key.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
 
 android {
     namespace = "app.euromania"
@@ -29,14 +36,23 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (shop && uploadKey.isNotEmpty()) create("upload") {
+            storeFile = file(uploadKey.getProperty("storeFile")); storePassword = uploadKey.getProperty("storePassword")
+            keyAlias = uploadKey.getProperty("keyAlias"); keyPassword = uploadKey.getProperty("keyPassword")
+        }
+    }
+
+    if (!shop) sourceSets.getByName("release").manifest.srcFile("src/selfupdate/AndroidManifest.xml")
+
     buildTypes {
         debug {
             // Installs beside the real app, with its own data.
             applicationIdSuffix = ".debug"
         }
         release {
-            // For testing over USB only. Google Play needs its own upload key.
-            signingConfig = signingConfigs.getByName("debug")
+            // The versions on GitHub keep the debug key: with another, phones that have the app would not take the update.
+            signingConfig = signingConfigs.findByName("upload") ?: signingConfigs.getByName("debug")
         }
     }
 }

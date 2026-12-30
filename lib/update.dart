@@ -11,6 +11,9 @@ import 'package:path_provider/path_provider.dart';
 import 'domain.dart';
 import 'style.dart';
 
+/// Whether this is the version for Google Play, which does not allow an app to update itself. See tools/play.sh.
+const storeVersion = bool.fromEnvironment('STORE');
+
 /// A version published on GitHub.
 class Release {
   const Release(this.version, this.url, this.size, this.sha256);
@@ -66,7 +69,7 @@ class Updates extends ChangeNotifier {
   Future<void> start() async {
     try {
       final i = (await channel.invokeMapMethod<String, Object?>('info'))!;
-      version = i['version']! as String; enabled = i['store'] != true;
+      version = i['version']! as String; enabled = !storeVersion && i['store'] != true;
     } on MissingPluginException { return; } on PlatformException { return; }
     channel.setMethodCallHandler((c) async { if (c.method == 'failed') _set(UpdateState.failed, t('No se ha podido instalar: ${c.arguments}', 'It could not be installed: ${c.arguments}')); });
     notifyListeners();

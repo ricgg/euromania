@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
+import 'backup.dart';
 import 'coin_art.dart';
 import 'domain.dart';
 import 'europe_map.dart';
@@ -111,23 +112,29 @@ class Store extends ChangeNotifier {
     final support = await getApplicationSupportDirectory();
     _pictures = Directory(Platform.isAndroid ? '${support.parent.path}/no_backup/coins' : '${support.path}/coins');
     await keepPictures(_pictures, rootBundle);
-    items = {for (final r in await _db.query('item', orderBy: 'added')) r['id'] as String: Item.fromRow(r)};
-    for (final i in [...items.values]) { if (i.number == 0) { final n = i.copyWith(number: takeNumber(i.piece)); items[i.id] = n; await write(n); } }
-    prices = {for (final r in await _db.query('price')) r['piece'] as String: Price(r['typeId'] as int, r['title'] as String,
-      {for (final e in (jsonDecode(r['prices'] as String) as Map).entries) e.key as String: (e.value as num).toDouble()}, DateTime.fromMillisecondsSinceEpoch(r['at'] as int), issueId: r['issueId'] as int?)};
-    for (final r in await _db.query('price_log', orderBy: 'at')) {
-      (priceLog[r['piece'] as String] ??= []).add((DateTime.fromMillisecondsSinceEpoch(r['at'] as int), {for (final e in (jsonDecode(r['prices'] as String) as Map).entries) e.key as String: (e.value as num).toDouble()}));
-    }
+    await _load();
     numistaKey = await _secret('numista', failed: () => keyUnreadable = true) ?? '';
-    ownCollections = [for (final r in await _db.query('own_collection', orderBy: 'added')) OwnCollection.fromRow(r)];
-    ownCoins = {for (final r in await _db.query('own_coin', orderBy: 'added')) r['id'] as String: OwnCoin.fromRow(r)};
-    await _loadFriends();
     _fill();
     _count();
     _live = Live(http.Client(), readToken: () => _secret('live'), writeToken: (v) => _secrets.write(key: 'live', value: v));
     myId = ShareId.parse(await _secret('shareId') ?? '');
     if (updatePending && numistaKey.isNotEmpty) unawaited(updateCollection());
     unawaited(refresh().catchError((_) => <String>[], test: (e) => e is LiveException));
+  }
+
+  /// What is in the database.
+  Future<void> _load() async {
+    items = {for (final r in await _db.query('item', orderBy: 'added')) r['id'] as String: Item.fromRow(r)};
+    for (final i in [...items.values]) { if (i.number == 0) { final n = i.copyWith(number: takeNumber(i.piece)); items[i.id] = n; await write(n); } }
+    prices = {for (final r in await _db.query('price')) r['piece'] as String: Price(r['typeId'] as int, r['title'] as String,
+      {for (final e in (jsonDecode(r['prices'] as String) as Map).entries) e.key as String: (e.value as num).toDouble()}, DateTime.fromMillisecondsSinceEpoch(r['at'] as int), issueId: r['issueId'] as int?)};
+    priceLog = {};
+    for (final r in await _db.query('price_log', orderBy: 'at')) {
+      (priceLog[r['piece'] as String] ??= []).add((DateTime.fromMillisecondsSinceEpoch(r['at'] as int), {for (final e in (jsonDecode(r['prices'] as String) as Map).entries) e.key as String: (e.value as num).toDouble()}));
+    }
+    ownCollections = [for (final r in await _db.query('own_collection', orderBy: 'added')) OwnCollection.fromRow(r)];
+    ownCoins = {for (final r in await _db.query('own_coin', orderBy: 'added')) r['id'] as String: OwnCoin.fromRow(r)};
+    await _loadFriends();
   }
 
   void _count() {
@@ -312,6 +319,24 @@ class Store extends ChangeNotifier {
   /// Whether to ask now, on opening the coin, as with the euros.
   bool wantsOwn(OwnCoin c) => c.numista != null && _wants(ownKey(c.id));
   bool isOwnStale(OwnCoin c) => _stale(ownKey(c.id));
+
+  /// Everything the collector has put in, in one file; or only one of their own collections.
+  Future<File> exportBackup(String name, {String? collection}) async {
+    final f = File('${(await getTemporaryDirectory()).path}/$name');
+    await writeBackup(_db, _photos, _prefs, f, collection: collection);
+    return f;
+  }
+
+  Future<Restored> importBackup(Stream<List<int>> bytes) async {
+    final f = File('${(await getTemporaryDirectory()).path}/${newId()}.zip');
+    try {
+      await bytes.cast<List<int>>().pipe(f.openWrite());
+      final r = await readBackup(_db, _photos, _prefs, f, (p) => pieceOf(p)?.code);
+      language.value = switch (_prefs.getString('language')) { final v? when v == 'es' || v == 'en' => v, _ => null };
+      await _load(); _fill(); _changed(); _count();
+      return r;
+    } finally { if (await f.exists()) await f.delete(); }
+  }
 
   Future<File> exportFile() async {
     final c = _mine(await _ownerId());

@@ -27,6 +27,32 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "euromania/files").setMethodCallHandler { call, result ->
+            if (call.method == "save") save(File(call.argument<String>("path")!!), call.argument<String>("name")!!, result) else result.notImplemented()
+        }
+    }
+
+    private var saving: Pair<File, MethodChannel.Result>? = null
+
+    /** Asks where to leave a copy of a file. Answers whether it was left anywhere. */
+    private fun save(file: File, name: String, result: MethodChannel.Result) {
+        saving?.second?.success(false)
+        saving = file to result
+        try { @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE, name), SAVE) }
+        catch (e: Exception) { saving = null; result.error("save", e.message, null) }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode != SAVE) { @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data); return }
+        val (file, result) = saving ?: return
+        saving = null
+        val to = data?.data
+        if (resultCode != RESULT_OK || to == null) { result.success(false); return }
+        thread {
+            val problem = try { contentResolver.openOutputStream(to, "w")!!.use { out -> file.inputStream().use { it.copyTo(out) } }; null } catch (e: Exception) { e.message ?: e.toString() }
+            runOnUiThread { if (problem == null) result.success(true) else result.error("save", problem, null) }
+        }
     }
 
     private fun installer(): String? = try {
@@ -70,5 +96,5 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private companion object { const val ANSWER = "app.euromania.INSTALL_ANSWER" }
+    private companion object { const val ANSWER = "app.euromania.INSTALL_ANSWER"; const val SAVE = 7301 }
 }

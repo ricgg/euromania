@@ -14,6 +14,7 @@ App para coleccionistas de monedas de euro, para Android y iPhone. En español e
 - **Mi colección:** por país, por año, por valor o por rareza, cuántas te faltan y cuáles tienes repetidas. Cada moneda tiene su ficha, con un ID fijo como «2023 DE J #2»: estado, ceca, fotos, cómo la conseguiste, de quién, cuándo, dónde y notas. O, si se prefiere, solo la cantidad.
 - **Colecciones propias:** pesetas, plata, otros países o lo que sea, con monedas que crea cada uno: fotos, país, año, metal, ley, valor y procedencia, o apuntadas como «me falta». Con su número de Numista, el precio se pide igual que el de los euros: al abrir la moneda. Van aparte de los euros y no se comparten.
 - **Fotos:** con la cámara o de la galería. Si se quiere, el móvil busca la moneda, la recorta y deja el mismo fondo y la misma luz en todas; el recorte se puede corregir. Se hace en el móvil.
+- **Copia de seguridad:** todo en un archivo, con fichas, fotos y colecciones propias, o una sola colección. Al importarlo se añade lo que falte, sin borrar ni cambiar nada.
 - **Analíticas:** valor facial y potencial (los precios de Numista según el estado) a lo largo del tiempo, cuándo se añadió cada una y un mapa de Europa con las que hay de cada país. El gráfico se amplía con TradingView Lightweight Charts™: regla, líneas, rectángulos, imán y medias móviles.
 - **Qué cuenta como una moneda:** cada usuario elige entre contar por diseño, o por diseño, año y ceca. Cambiarlo no pierde nada.
 - **Amigos:** cada uno crea su ID y lo pasa a quien quiera; con él se ve su colección siempre al día, sin poder tocarla, y la app dice qué repetidas os podéis cambiar. También se puede pasar en un archivo.
@@ -26,6 +27,8 @@ Los datos se guardan en el móvil. Solo si el usuario comparte, su nombre, sus m
 - `lib/items.dart`: la ficha de cada moneda y las versiones de la base de datos.
 - `lib/item_page.dart`: su pantalla.
 - `lib/own.dart` y `lib/own_pages.dart`: las colecciones propias, datos y pantallas. `lib/photos.dart`: hacer, elegir y ver fotos. `lib/coin_crop.dart` y `lib/crop_page.dart`: encontrar la moneda, recortarla e igualar la luz.
+- `lib/backup.dart` y `lib/backup_view.dart`: la copia de seguridad.
+- `lib/privacy.dart`: la política de privacidad, igual que [PRIVACY.md](PRIVACY.md); una prueba las compara.
 - `lib/stats.dart` y `lib/stats_page.dart`: las analíticas, cálculos y pantalla.
 - `chart-web/` y `lib/full_chart_page.dart`: el gráfico ampliado. Tras un cambio, `npm ci`, `npx jest` y `npm run build` en `chart-web/`; lo que genera en `assets/chart/` se guarda en Git.
 - `lib/store.dart`: lo que se guarda (SQLite, ajustes y fotos).
@@ -54,7 +57,7 @@ Para publicar una: subir los dos números de `version` en `pubspec.yaml`, hacer 
 
 - **Las versiones publicadas van sin las fotos de las monedas.** Un móvil que ya las tenía las conserva; en uno nuevo salen los dibujos, o se cargan desde un zip en Ajustes.
 - **No hay que perder la clave de firma** (`~/.android/debug.keystore`): sin ella no se puede actualizar la app sin desinstalarla.
-- **Google Play no permite** que una app se actualice así: en su versión hay que quitar `REQUEST_INSTALL_PACKAGES` y `lib/update.dart`.
+- **Google Play no permite** que una app se actualice así. `tools/play.sh` prepara su versión, sin ese permiso y con otra firma (`android/key.properties`, que no va a Git). No sube nada. Como la firma cambia, hay que guardar una copia, desinstalar la app de GitHub e importarla en la de Google Play.
 
 ## Compilar
 

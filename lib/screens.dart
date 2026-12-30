@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'backup_view.dart';
 import 'coin_art.dart';
 import 'collect.dart';
 import 'domain.dart';
@@ -17,6 +18,7 @@ import 'nav_pill.dart';
 import 'numista_page.dart';
 import 'own_pages.dart';
 import 'prices.dart';
+import 'privacy.dart';
 import 'stats.dart';
 import 'stats_page.dart';
 import 'series_page.dart';
@@ -852,6 +854,9 @@ class SettingsView extends StatelessWidget {
     if (store.numistaKey.isNotEmpty) ..._update(context),
     ])),
     const SizedBox(height: gapL),
+    BackupSettings(store),
+    const SizedBox(height: gapL),
+    if (!storeVersion || store.coins.any((c) => !hasPicture(c))) ...[
     SectionTitle(t('Fotos de las monedas', 'Pictures of the coins')),
     Box(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Builder(builder: (_) {
@@ -862,12 +867,15 @@ class SettingsView extends StatelessWidget {
       OutlinedButton.icon(onPressed: () => _pictures(context), icon: const Icon(Icons.add_photo_alternate_outlined, size: 20), label: Text(t('Cargar fotos de un archivo', 'Load pictures from a file'))),
     ])),
     const SizedBox(height: gapL),
+    ],
     UpdateSettings(updates),
     SectionTitle(t('Datos e imágenes', 'Data and pictures')),
     Text(t(
       'Conmemorativas: Banco Central Europeo, que ofrece esta información gratis en ecb.europa.eu. Algunos títulos en español son traducción nuestra.\n\nMonedas corrientes: tiradas de Wikipedia (CC BY-SA 4.0). Faltan los años más recientes de algunos países, y donde pone «solo en carteras» no salió a la calle.\n\nImágenes: Banco Central Europeo, Comisión Europea y, en Finlandia desde 2007 y Bélgica 2009, Gerd Seyffert en Wikipedia, recortadas y con el tono igualado. El diseño de cada cara nacional es de su país emisor. Donde falta la imagen hay una ilustración propia. El gráfico ampliado usa TradingView Lightweight Charts™, © 2025 TradingView, Inc. (tradingview.com). Euromania no tiene relación con el BCE ni con ningún emisor.\n\nCatálogo de diciembre de 2026.',
       'Commemoratives: European Central Bank, which offers this information free of charge at ecb.europa.eu. A few Spanish titles are our translation.\n\nOrdinary coins: mintages from Wikipedia (CC BY-SA 4.0). The latest years are missing for a few countries, and "sets only" means it was not put into circulation.\n\nPictures: European Central Bank, European Commission and, for Finland from 2007 and Belgium 2009, Gerd Seyffert on Wikipedia, cropped and colour-matched. The design of each national side belongs to its issuing country. Where there is no picture, the illustration is ours. The expanded chart uses TradingView Lightweight Charts™, © 2025 TradingView, Inc. (tradingview.com). Euromania is not affiliated with the ECB or any issuer.\n\nCatalogue of December 2026.')),
     const SizedBox(height: 16),
+    OutlinedButton(onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const PrivacyPage())), child: Text(t('Privacidad', 'Privacy'))),
+    const SizedBox(height: 8),
     OutlinedButton(onPressed: () => showLicensePage(context: context, applicationName: 'Euromania'), child: Text(t('Licencias de software', 'Software licences'))),
   ]);
 }

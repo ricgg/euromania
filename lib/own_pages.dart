@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'backup_view.dart';
 import 'coin_art.dart';
 import 'domain.dart';
 import 'items.dart';
@@ -135,6 +136,7 @@ class _OwnCollectionPageState extends State<OwnCollectionPage> {
         if (all.length > 1) PopupMenuButton<OwnOrder>(tooltip: t('Ordenar', 'Sort'), icon: const Icon(Icons.swap_vert_rounded), initialValue: order, onSelected: (v) => setState(() => order = v), itemBuilder: (_) => [
           for (final (v, name) in [(OwnOrder.added, t('Últimas añadidas', 'Last added')), (OwnOrder.year, t('Por año', 'By year')), (OwnOrder.name, t('Por nombre', 'By name')), (OwnOrder.value, t('Por valor', 'By value'))]) PopupMenuItem(value: v, child: Text(name))]),
         PopupMenuButton<VoidCallback>(tooltip: t('Más', 'More'), onSelected: (f) => f(), itemBuilder: (_) => [
+          PopupMenuItem(value: () => saveBackup(context, s, collection: c.id, title: c.name), child: Text(t('Guardar en un archivo', 'Save to a file'))),
           PopupMenuItem(value: () => rename(c), child: Text(t('Cambiar el nombre', 'Rename'))), PopupMenuItem(value: () => remove(c), child: Text(t('Borrar la colección', 'Delete the collection')))]),
       ]),
       floatingActionButton: FloatingActionButton.extended(onPressed: open, icon: const Icon(Icons.add_rounded), label: Text(t('Añadir moneda', 'Add coin'))),
