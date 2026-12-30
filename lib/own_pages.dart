@@ -5,8 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import 'coin_art.dart';
 import 'domain.dart';
 import 'items.dart';
+import 'numista_page.dart';
 import 'own.dart';
 import 'photos.dart';
+import 'prices.dart';
 import 'store.dart';
 import 'style.dart';
 
@@ -176,6 +178,7 @@ class _OwnCoinPageState extends State<OwnCoinPage> {
   OwnCoin? get old => widget.coin;
   late final Map<String, TextEditingController> fields = {for (final e in {
     'name': old?.name, 'country': old?.country, 'year': old?.year, 'mint': old?.mint, 'weight': old?.weight, 'fineness': old?.fineness, 'from': old?.from, 'when': old?.when, 'place': old?.place, 'note': old?.note,
+    'numista': old?.numista?.toString(),
     'value': old?.value == null ? '' : old!.value!.toStringAsFixed(2).replaceFirst('.', isEnglish ? '.' : ','),
   }.entries) e.key: TextEditingController(text: e.value ?? '')};
   late var metal = old?.metal ?? '', grade = old?.grade ?? '', count = old?.count ?? 1, collection = widget.collection;
@@ -190,7 +193,10 @@ class _OwnCoinPageState extends State<OwnCoinPage> {
   File file(({bool kept, String at}) p) => p.kept ? s.photo(p.at) : File(p.at);
 
   @override
-  void initState() { super.initState(); before; }
+  void initState() {
+    super.initState(); before;
+    if (old != null && s.wantsOwn(old!)) WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) loadPrice(); });
+  }
   @override
   void dispose() { for (final f in fields.values) { f.dispose(); } super.dispose(); }
 
@@ -202,20 +208,45 @@ class _OwnCoinPageState extends State<OwnCoinPage> {
     } catch (_) { photoFailed(messenger); }
   }
 
+  int? get _numista => parseNumista(of('numista'));
+  bool get _badNumista => of('numista').isNotEmpty && (_numista == null || yearIn(of('year')) == null);
+
+  /// Whether the number and year are still those saved, which are the ones that can be asked for.
+  bool get _same => old?.numista != null && _numista == old!.numista && yearIn(of('year')) == old!.yearNumber;
+  Price? get _price => _same ? s.prices[Store.ownKey(old!.id)] : null;
+
+  bool asking = false;
+  String? trouble;
+
+  Future<void> loadPrice() async {
+    setState(() { asking = true; trouble = null; });
+    String? problem;
+    try { await s.loadOwn(old!.id); } on PriceException catch (e) { problem = e.message; }
+    if (mounted) setState(() { asking = false; trouble = problem; });
+  }
+
+  /// By hand, as with the euros: a price that is not due yet asks first.
+  Future<void> pressPrice() async {
+    if (s.numistaKey.isEmpty) { await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => NumistaPage(s))); return; }
+    final price = _price;
+    if (price != null && !s.isOwnStale(old!) && (!await askAgain(context, s, price) || !mounted)) return;
+    await loadPrice();
+  }
+
   bool get _badValue => of('value').isNotEmpty && parseAmount(of('value')) == null;
 
   Future<void> save() async {
     if (saving) return;
     setState(() => tried = true);
     final messenger = ScaffoldMessenger.of(context), navigator = Navigator.of(context);
-    if (of('name').isEmpty || _badValue) {
-      messenger..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(of('name').isEmpty ? t('Ponle un nombre a la moneda', 'Give the coin a name') : t('Revisa el valor: solo números, por ejemplo 12,50', 'Check the value: only numbers, such as 12.50'))));
+    if (of('name').isEmpty || _badValue || _badNumista) {
+      messenger..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(of('name').isEmpty ? t('Ponle un nombre a la moneda', 'Give the coin a name') : _badNumista ? t('Revisa el número de Numista y el año', 'Check the Numista number and the year') : t('Revisa el valor: solo números, por ejemplo 12,50', 'Check the value: only numbers, such as 12.50'))));
       return;
     }
     setState(() => saving = true);
     try {
       await s.saveCoin(OwnCoin(old?.id ?? newId(), collection, old?.added ?? DateTime.now().millisecondsSinceEpoch, of('name'), country: of('country'), year: of('year'), mint: of('mint'), metal: metal, weight: of('weight'), fineness: of('fineness'),
-        grade: grade, from: of('from'), when: of('when'), place: of('place'), note: of('note'), count: count, value: parseAmount(of('value'))), photos);
+        grade: grade, from: of('from'), when: of('when'), place: of('place'), note: of('note'), count: count, value: parseAmount(of('value')), numista: _numista), photos);
       navigator.pop();
     } catch (_) {
       if (mounted) setState(() => saving = false);
@@ -264,7 +295,15 @@ class _OwnCoinPageState extends State<OwnCoinPage> {
           IconButton.filledTonal(tooltip: t('Una más', 'One more'), onPressed: count >= 9999 ? null : () => setState(() => count++), icon: const Icon(Icons.add_rounded)),
           Expanded(child: Text(count == 0 ? t('Me falta: la estoy buscando', 'Missing: I am looking for it') : '', style: theme.textTheme.bodySmall)),
         ]),
-        below(field('value', t('Valor de cada una, en euros', 'Value of each, in euros'), keyboard: decimal, error: tried && _badValue ? t('Solo números, por ejemplo 12,50', 'Only numbers, such as 12.50') : null)),
+        if (_price?.worth(grade) case final v?) below(InputDecorator(decoration: InputDecoration(labelText: t('Valor de cada una, en euros', 'Value of each, in euros')), child: Text(euros(v), style: theme.textTheme.bodyLarge)))
+        else below(field('value', t('Valor de cada una, en euros', 'Value of each, in euros'), keyboard: decimal, error: tried && _badValue ? t('Solo números, por ejemplo 12,50', 'Only numbers, such as 12.50') : null)),
+        below(field('numista', t('Número de Numista', 'Numista number'), hint: t('306975 o el enlace', '306975 or the link'), error: tried && _badNumista ? (_numista == null ? t('Pega el número o el enlace de la moneda', 'Paste the number or the link of the coin') : t('Falta el año de la moneda', 'The year of the coin is missing')) : null)),
+        Note(_price != null ? t('Precio de Numista, pedido el ${dayText(_price!.at)}, ${agoOf(_price!.age)}.', 'Numista price, asked for on ${dayText(_price!.at)}, ${agoOf(_price!.age)}.')
+          : t('Con él, el valor sale de Numista, como en los euros.', 'With it, the value comes from Numista, as with the euros.')),
+        if (trouble != null) Padding(padding: const EdgeInsets.fromLTRB(4, 4, 4, 0), child: Text(trouble!, style: TextStyle(color: theme.colorScheme.error))),
+        if (_same) below(Align(alignment: Alignment.centerLeft, child: FilledButton.tonalIcon(onPressed: asking ? null : pressPrice, icon: asking ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.euro_rounded, size: 18),
+          label: Text(_price == null ? t('Ver precio', 'Show price') : t('Actualizar precio', 'Refresh price'))))),
+        if (_price != null && _price!.worth(grade) == null) Note(t('Numista no da un valor para este estado: elige «Circulada», «Sin circular» o «BU», o escríbelo tú.', 'Numista gives no value for this condition: choose “Circulated”, “Uncirculated” or “BU”, or write it yourself.')),
         title(t('Estado', 'Condition')), chips(grades, grade, (v) => grade = v),
         title(t('Metal', 'Metal')), chips(metals, metal, (v) => metal = v),
         pair(field('weight', t('Peso (g)', 'Weight (g)'), keyboard: decimal), field('fineness', t('Ley (milésimas)', 'Fineness (‰)'), keyboard: decimal)),

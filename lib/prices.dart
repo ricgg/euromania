@@ -129,9 +129,14 @@ class Numista {
     return [...list]..sort((a, b) => score[b]!.compareTo(score[a]!));
   }
 
-  Future<Price> price(String key, Piece p, Candidate type) => _read(() async {
+  Future<Price> price(String key, Piece p, Candidate type) => _ofYear(key, type, p.coin.year, p.mint);
+
+  /// Of a coin known by its number there, as those of one's own collections are.
+  Future<Price> priceIn(String key, int type, int year) => _ofYear(key, Candidate(type, ''), year, '');
+
+  Future<Price> _ofYear(String key, Candidate type, int year, String mint) => _read(() async {
     final all = _issues[type.id] ??= [for (final i in await _get(key, '/types/${type.id}/issues')) i as Map];
-    final issues = [for (final i in all) if ((i['gregorian_year'] ?? i['year']) == p.coin.year && (p.mint.isEmpty || i['mint_letter'] == p.mint)) i];
+    final issues = [for (final i in all) if ((i['gregorian_year'] ?? i['year']) == year && (mint.isEmpty || i['mint_letter'] == mint)) i];
     if (issues.isEmpty) throw PriceException(Trouble.notFound);
     // Varieties, proofs and errors carry a comment: the plain coin is the one without.
     final issue = issues.firstWhere((i) => (i['comment'] ?? '') == '', orElse: () => issues.first);

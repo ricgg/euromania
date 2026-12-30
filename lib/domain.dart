@@ -263,3 +263,6 @@ class SharedCollection {
     } on FormatException { return null; } on TypeError { return null; }
   }
 }
+
+String daysOf(int n) => n == 1 ? t('1 día', '1 day') : t('$n días', '$n days');
+String agoOf(int n) => n <= 0 ? t('hoy', 'today') : t('hace ${daysOf(n)}', '${daysOf(n)} ago');

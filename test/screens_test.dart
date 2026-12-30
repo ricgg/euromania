@@ -10,6 +10,7 @@ import 'package:euromania/item_page.dart';
 import 'package:euromania/items.dart';
 import 'package:euromania/main.dart';
 import 'package:euromania/nav_pill.dart';
+import 'package:euromania/own.dart';
 import 'package:euromania/own_pages.dart';
 import 'package:euromania/prices.dart';
 import 'package:euromania/screens.dart';
@@ -73,6 +74,19 @@ class MemoryStore extends Store {
     if (several && await choose([Candidate(1, 'a'), Candidate(2, 'b')]) == null) return;
     prices[p.key] = Price(1, 'a', {'unc': 5}, DateTime.now()); notifyListeners();
   }
+  final askedOwn = <String>[];
+  double unc = 40;
+  Trouble? trouble;
+  @override
+  Future<Price> askOwn(OwnCoin c) async {
+    askedOwn.add(c.name); requests++; requestsToday++;
+    if (trouble != null) throw PriceException(trouble!);
+    return Price(c.numista!, '', {'xf': 20, 'unc': unc}, DateTime.now(), issueId: 1);
+  }
+  @override
+  Future<void> writePrice(String key, Price price) async {}
+  @override
+  Future<void> erasePrice(String key) async {}
   bool several = false;
   String? missing;
   @override
@@ -143,6 +157,42 @@ void main() {
     await press(find.byTooltip('Más')); await press(find.text('Borrar la colección')); await press(find.text('Borrar'));
     expect(s.ownCollections, isEmpty); expect(s.ownCoins, isEmpty); expect(s.deleted, ['kept a', 'kept b']);
     expect(find.text('Crear una colección'), findsOneWidget);
+  });
+
+  testWidgets('a coin of my own takes its value from Numista as the euros do: on opening it, when due', (tester) async {
+    final s = await pump(tester, scale: 1.3)..numistaKey = 'k';
+    Future<void> press(Finder f) async { await tester.ensureVisible(f); await tester.pumpAndSettle(); await tester.tap(f); await tester.pumpAndSettle(); }
+    Future<void> write(String label, String text) async { final f = find.widgetWithText(TextField, label); await tester.ensureVisible(f); await tester.enterText(f, text); await tester.pumpAndSettle(); }
+    Future<void> open() async { unawaited(Navigator.push(tester.element(find.byType(Home)), MaterialPageRoute<void>(builder: (_) => OwnCoinPage(s, 'c', coin: s.ownCoins.values.firstOrNull)))); await tester.pumpAndSettle(); }
+    Future<void> leave() async { await tester.pageBack(); await tester.pumpAndSettle(); }
+    OwnCoin coin() => s.ownCoins.values.single;
+    void asked(int days) => s.prices[s.prices.keys.single] = Price(306975, '', {'xf': 20, 'unc': 40}, DateTime.now().subtract(Duration(days: days)), issueId: 1);
+    await open(); await write('Nombre o valor', '30 euros'); await write('Número de Numista', 'nada');
+    await press(find.text('Guardar')); expect(s.ownCoins, isEmpty);
+    // It needs the year to know which one it is.
+    await write('Número de Numista', 'https://en.numista.com/306975'); await press(find.text('Guardar')); expect(s.ownCoins, isEmpty);
+    await write('Año', '2021'); await press(find.text('Sin circular')); await press(find.text('Guardar'));
+    expect(coin().numista, 306975); expect(s.askedOwn, isEmpty, reason: 'saving asks nothing');
+    // Switched off, only the button asks.
+    await open(); expect(s.askedOwn, isEmpty); await press(find.text('Ver precio')); expect(s.askedOwn.length, 1); expect(coin().value, 40);
+    // The value is Numista's, and follows the condition without asking again. Nothing to save because of the price.
+    expect(find.widgetWithText(TextField, 'Valor de cada una, en euros'), findsNothing); expect(find.textContaining('Precio de Numista'), findsOneWidget); await leave(); expect(find.byType(OwnCoinPage), findsNothing);
+    await open(); await press(find.text('Circulada')); await press(find.text('Guardar')); expect(coin().value, 20); expect(s.askedOwn.length, 1);
+    await open(); await press(find.text('Sin circular')); await press(find.text('Guardar')); expect(coin().value, 40);
+    // Switched on, opening it asks when it is due, and once.
+    s..autoPrice = true..unc = 55;
+    asked(14); await open(); expect(s.askedOwn.length, 1, reason: '14 days is not old'); await leave();
+    asked(15); await open(); expect(s.askedOwn.length, 2); expect(coin().value, 55); expect(find.text(euros(55)), findsOneWidget); await leave();
+    asked(15); await open(); expect(s.askedOwn.length, 2, reason: 'once each time the app runs'); await leave();
+    // A recent one asks before spending a request.
+    asked(4); await open(); await press(find.text('Actualizar precio')); expect(find.textContaining('cada 15 días'), findsWidgets); await press(find.text('Cancelar')); expect(s.askedOwn.length, 2);
+    await press(find.text('Actualizar precio')); await press(find.text('Pedir otra vez')); expect(s.askedOwn.length, 3); expect(coin().value, 55);
+    // What goes wrong is said, and the last value stays.
+    s.trouble = Trouble.offline; await press(find.text('Actualizar precio')); await press(find.text('Pedir otra vez')); expect(find.textContaining('No hay conexión con Numista'), findsOneWidget); expect(coin().value, 55); await leave();
+    // Another number is another price; without one, the value is mine again.
+    await open(); await write('Número de Numista', '7'); expect(find.text('Actualizar precio'), findsNothing); await press(find.text('Guardar')); expect(s.prices, isEmpty);
+    await open(); await write('Número de Numista', ''); await write('Valor de cada una, en euros', '9'); await press(find.text('Guardar')); expect((coin().numista, coin().value), (null, 9));
+    await s.deleteCoin(coin().id); expect(s.prices, isEmpty);
   });
 
   testWidgets('the crop can be put right, skipped or left, and switched off', (tester) async {

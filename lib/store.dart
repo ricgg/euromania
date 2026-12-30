@@ -264,11 +264,14 @@ class Store extends ChangeNotifier {
   /// With its photos in order: those already kept, by name, and the new ones, by path. A photo left out is deleted once the coin is safe.
   Future<void> saveCoin(OwnCoin coin, List<({bool kept, String at})> photos) async {
     final files = [for (final p in photos) p.kept ? p.at : await keepPhoto(p.at)];
-    final c = coin.withPhotos(files), before = ownCoins[c.id]?.photos ?? const <String>[];
+    final old = ownCoins[coin.id], key = ownKey(coin.id);
+    // Another coin of Numista, or another year of it: what was asked is not its price.
+    if (old != null && (old.numista != coin.numista || old.yearNumber != coin.yearNumber)) { prices.remove(key); priceLog.remove(key); _asked.remove(key); await erasePrice(key); }
+    final c = _priced(coin.withPhotos(files));
     await put('own_coin', c.toRow());
     ownCoins[c.id] = c;
     notifyListeners();
-    for (final p in before) { if (!files.contains(p)) await deletePhoto(p); }
+    for (final p in old?.photos ?? const <String>[]) { if (!files.contains(p)) await deletePhoto(p); }
   }
 
   Future<void> deleteCoin(String id) async {
@@ -276,8 +279,39 @@ class Store extends ChangeNotifier {
     if (c == null) return;
     notifyListeners();
     await drop('own_coin', id);
+    prices.remove(ownKey(id)); priceLog.remove(ownKey(id));
+    await erasePrice(ownKey(id));
     for (final p in c.photos) { await deletePhoto(p); }
   }
+
+  /// Under what its price is kept, beside those of the euros.
+  static String ownKey(String id) => 'own $id';
+
+  /// With Numista's value for its condition, when there is one.
+  OwnCoin _priced(OwnCoin c) => switch (c.numista == null ? null : prices[ownKey(c.id)]?.worth(c.grade)) { final v? => c.withValue(v), _ => c };
+
+  @protected
+  Future<Price> askOwn(OwnCoin c) {
+    final issue = prices[ownKey(c.id)]?.issueId;
+    return issue != null ? numista.priceOf(numistaKey, Candidate(c.numista!, ''), issue) : numista.priceIn(numistaKey, c.numista!, c.yearNumber ?? 0);
+  }
+
+  /// Asks Numista for the price of a coin of mine and keeps it as its value.
+  Future<void> loadOwn(String id) async {
+    final asked = ownCoins[id];
+    if (asked?.numista == null) return;
+    final price = await askOwn(asked!), now = ownCoins[id];
+    // It may have been changed or deleted meanwhile.
+    if (now == null || now.numista != asked.numista || now.yearNumber != asked.yearNumber) return;
+    await _keepPrice(ownKey(id), price);
+    final c = ownCoins[id] = _priced(now);
+    notifyListeners();
+    await put('own_coin', c.toRow());
+  }
+
+  /// Whether to ask now, on opening the coin, as with the euros.
+  bool wantsOwn(OwnCoin c) => c.numista != null && _wants(ownKey(c.id));
+  bool isOwnStale(OwnCoin c) => _stale(ownKey(c.id));
 
   Future<File> exportFile() async {
     final c = _mine(await _ownerId());
@@ -331,7 +365,8 @@ class Store extends ChangeNotifier {
   Future<void> setRefreshDays(int v) async { await _prefs.setInt('refreshDays', v.clamp(1, maxRefreshDays)); _asked.clear(); notifyListeners(); }
 
   /// Whether a price is missing or has reached those days.
-  bool isStale(Piece p) => (prices[p.key]?.age ?? refreshDays) >= refreshDays;
+  bool isStale(Piece p) => _stale(p.key);
+  bool _stale(String key) => (prices[key]?.age ?? refreshDays) >= refreshDays;
 
   /// Whether opening a coin asks for its price. Off at first: each coin uses up some of the monthly allowance.
   Future<void> setLanguage(String? v) async {
@@ -345,7 +380,8 @@ class Store extends ChangeNotifier {
   final _asked = <String>{};
 
   /// Whether to ask now, on opening the coin: only what is missing or stale, and once each time the app runs.
-  bool wantsPrice(Piece p) => autoPrice && numistaKey.isNotEmpty && isStale(p) && _asked.add(p.key);
+  bool wantsPrice(Piece p) => _wants(p.key);
+  bool _wants(String key) => autoPrice && numistaKey.isNotEmpty && _stale(key) && _asked.add(key);
 
   /// Coins whose match the collector turned down: from then on they are asked, never guessed.
   final _doubted = <String>{};
@@ -364,37 +400,45 @@ class Store extends ChangeNotifier {
   /// It takes one request when the coin is known, and up to three or four the first time.
   Future<void> loadPrice(Piece p, Future<Candidate?> Function(List<Candidate>) choose) async {
     final known = prices[p.key], doubted = _doubted.contains(p.coin.id);
-    if (known?.issueId != null) return _keepPrice(p, await numista.priceOf(numistaKey, Candidate(known!.typeId, known.title), known.issueId!));
+    if (known?.issueId != null) return _keepPrice(p.key, await numista.priceOf(numistaKey, Candidate(known!.typeId, known.title), known.issueId!));
     if (!doubted) {
       for (final type in _relatives(p)) {
         // An ordinary design may be split in two there, by the map: then that year is in the other.
-        try { return await _keepPrice(p, await numista.price(numistaKey, p, type)); } on PriceException catch (e) { if (e.trouble != Trouble.notFound) rethrow; }
+        try { return await _keepPrice(p.key, await numista.price(numistaKey, p, type)); } on PriceException catch (e) { if (e.trouble != Trouble.notFound) rethrow; }
       }
     }
     final list = await numista.candidates(numistaKey, p.coin);
     final alone = coins.where((c) => c.cc == p.coin.cc && c.year == p.coin.year && c.commemorative == p.coin.commemorative && c.face == p.coin.face).length == 1;
     final type = !doubted && isClear(p.coin, list, alone: alone) ? list.first : await choose(list);
     if (type == null) return;
-    await _keepPrice(p, await numista.price(numistaKey, p, type));
+    await _keepPrice(p.key, await numista.price(numistaKey, p, type));
     _doubted.remove(p.coin.id);
   }
 
-  Future<void> _keepPrice(Piece p, Price price) async {
-    prices[p.key] = price;
-    final log = priceLog[p.key] ??= [];
+  Future<void> _keepPrice(String key, Price price) async {
+    prices[key] = price;
+    final log = priceLog[key] ??= [];
     if (log.isNotEmpty && dayOf(log.last.$1) == dayOf(price.at)) log.removeLast();
     log.add((price.at, price.byGrade));
     notifyListeners();
-    await _db.insert('price_log', {'piece': p.key, 'day': '${dayOf(price.at)}', 'at': price.at.millisecondsSinceEpoch, 'prices': jsonEncode(price.byGrade)}, conflictAlgorithm: ConflictAlgorithm.replace);
-    await _db.insert('price', {'piece': p.key, 'typeId': price.typeId, 'issueId': price.issueId, 'title': price.title, 'prices': jsonEncode(price.byGrade), 'at': price.at.millisecondsSinceEpoch}, conflictAlgorithm: ConflictAlgorithm.replace);
+    await writePrice(key, price);
   }
+
+  @protected
+  Future<void> writePrice(String key, Price price) async {
+    await _db.insert('price_log', {'piece': key, 'day': '${dayOf(price.at)}', 'at': price.at.millisecondsSinceEpoch, 'prices': jsonEncode(price.byGrade)}, conflictAlgorithm: ConflictAlgorithm.replace);
+    await _db.insert('price', {'piece': key, 'typeId': price.typeId, 'issueId': price.issueId, 'title': price.title, 'prices': jsonEncode(price.byGrade), 'at': price.at.millisecondsSinceEpoch}, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  @protected
+  Future<void> erasePrice(String key) async { for (final table in ['price', 'price_log']) { await _db.delete(table, where: 'piece = ?', whereArgs: [key]); } }
 
   /// Forgets a price, and with it which Numista coin it came from.
   Future<void> forgetPrice(Coin c) async {
     _doubted.add(c.id);
     for (final p in piecesOf([c])) {
       prices.remove(p.key); priceLog.remove(p.key);
-      for (final table in ['price', 'price_log']) { await _db.delete(table, where: 'piece = ?', whereArgs: [p.key]); }
+      await erasePrice(p.key);
     }
     notifyListeners();
   }

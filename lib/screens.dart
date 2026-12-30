@@ -26,8 +26,6 @@ import 'update.dart';
 
 const _green = Color(0xFF1F7A4D);
 
-String daysOf(int n) => n == 1 ? t('1 día', '1 day') : t('$n días', '$n days');
-String agoOf(int n) => n <= 0 ? t('hoy', 'today') : t('hace ${daysOf(n)}', '${daysOf(n)} ago');
 
 /// Each dark enough for white to be read on it.
 Color rarityColor(Rarity r) => switch (r) {
@@ -541,17 +539,10 @@ class _PriceBoxState extends State<PriceBox> {
     // The first time, how to get the key says more than that it is missing.
     if (s.numistaKey.isEmpty) return _numista(context, s);
     if (price != null && !s.isStale(widget.piece)) {
-      final yes = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
-        icon: const Icon(Icons.schedule), title: Text(t('Este precio es reciente', 'This price is recent')),
-        content: Text(t('Se pidió el ${_day(price.at)}, ${agoOf(price.age)}. Tienes puesto renovarlos cada ${daysOf(s.refreshDays)}.\n\n¿Seguro que quieres gastar otra petición? Llevas ${number(s.requests)} de ${number(Numista.allowance)} este mes.',
-          'It was asked for on ${_day(price.at)}, ${agoOf(price.age)}. You renew them every ${daysOf(s.refreshDays)}.\n\nAre you sure you want to use another request? You have used ${number(s.requests)} of ${number(Numista.allowance)} this month.')),
-        actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('Cancelar', 'Cancel'))), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(t('Pedir otra vez', 'Ask again')))]));
-      if (yes != true || !mounted) return;
+      if (!await askAgain(context, s, price) || !mounted) return;
     }
     await _load();
   }
-
-  static String _day(DateTime d) => DateFormat.yMMMd(isEnglish ? 'en' : 'es').format(d);
 
   /// Unasked, it does not interrupt with a question: it says there is one.
   Future<void> _load({bool auto = false}) async {
@@ -580,7 +571,7 @@ class _PriceBoxState extends State<PriceBox> {
         for (final g in price.shown) if (price.byGrade[g] case final v?) Padding(padding: const EdgeInsets.only(top: 8), child: Row(children: [Expanded(child: Text(_grade(g), style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant))), Text(euros(v), style: Theme.of(context).textTheme.titleSmall)])),
         const SizedBox(height: 12),
         Text('${t('Fuente: Numista', 'Source: Numista')} · N#${price.typeId} · ${price.title}', style: small),
-        Text(t('Pedido el ${_day(price.at)}, ${agoOf(price.age)}', 'Asked for on ${_day(price.at)}, ${agoOf(price.age)}'), style: small),
+        Text(t('Pedido el ${dayText(price.at)}, ${agoOf(price.age)}', 'Asked for on ${dayText(price.at)}, ${agoOf(price.age)}'), style: small),
       ],
       if (trouble != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(trouble!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
       const SizedBox(height: 12),

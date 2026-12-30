@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'domain.dart';
@@ -92,3 +93,12 @@ class NumistaPage extends StatelessWidget {
     );
   }
 }
+
+String dayText(DateTime d) => DateFormat.yMMMd(isEnglish ? 'en' : 'es').format(d);
+
+/// Whether to spend a request on a price that is not due yet.
+Future<bool> askAgain(BuildContext context, Store s, Price price) async => await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+  icon: const Icon(Icons.schedule), title: Text(t('Este precio es reciente', 'This price is recent')),
+  content: Text(t('Se pidió el ${dayText(price.at)}, ${agoOf(price.age)}. Tienes puesto renovarlos cada ${daysOf(s.refreshDays)}.\n\n¿Seguro que quieres gastar otra petición? Llevas ${number(s.requests)} de ${number(Numista.allowance)} este mes.',
+    'It was asked for on ${dayText(price.at)}, ${agoOf(price.age)}. You renew them every ${daysOf(s.refreshDays)}.\n\nAre you sure you want to use another request? You have used ${number(s.requests)} of ${number(Numista.allowance)} this month.')),
+  actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: Text(t('Cancelar', 'Cancel'))), FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(t('Pedir otra vez', 'Ask again')))])) ?? false;

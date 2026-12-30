@@ -72,6 +72,13 @@ void main() {
     expect(l.map((x) => x.id), [3]); expect(isClear(grace, l, alone: true), isTrue);
   });
 
+  test('a coin of one\'s own is asked for by its number and year', () async {
+    final asked = <Uri>[], n = fake(asked), p = await n.priceIn('k', 2, 2024);
+    expect(asked.map((u) => u.path), ['/v3/types/2/issues', '/v3/types/2/issues/10/prices']);
+    expect((p.typeId, p.issueId, p.worth('UNC')), (2, 10, 3.5));
+    await expectLater(n.priceIn('k', 2, 1999), throwsA(isA<PriceException>().having((e) => e.trouble, 'trouble', Trouble.notFound)));
+  });
+
   test('says what went wrong', () async {
     Future<Trouble?> trouble(int status, [String key = 'k']) async { try { await fake([], status: status).candidates(key, _coin); return null; } on PriceException catch (e) { return e.trouble; } }
     expect(await trouble(200, ''), Trouble.noKey); expect(await trouble(401), Trouble.badKey); expect(await trouble(429), Trouble.quota); expect(await trouble(500), Trouble.unexpected);
