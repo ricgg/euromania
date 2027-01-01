@@ -35,7 +35,11 @@ ES_EXTRA = {"Sustainable development": "Desarrollo sostenible", "35 years of Ger
 NO_TITLE = {(2023, "Luxembourg"): ("25th anniversary of the admission of Grand Duke Henri as a member of the International Olympic Committee",
                                    "25º aniversario del ingreso del Gran Duque Enrique en el Comité Olímpico Internacional")}
 # Joint issues whose picture is not named after its country on the ECB page.
-JOINT_EXTRA = {2022: ["DE"]}
+JOINT_EXTRA = {2022: {"DE": "comm_2022/2022_comm_EU1-erasmus 540x540.jpg"}}
+# The joint issues went out named after the coin before them on the page. Phones, backups, shared collections and pictures
+# know them by those ids, so they keep them; the coin that the name belongs to gets "-2".
+JOINT_ID = {2007: "portuguese-presidency-of-the-european-union", 2009: "federal-state-of-saarland", 2012: "burgos-cathedral-unesco-world-heritage-series",
+            2015: "200th-anniversary-of-the-birth-of-ludovit-stur", 2022: "200-years-from-the-first-greek-constitution"}
 MOTIFS = [
     ("sport", r"olymp|football|sport|champion|athlet|cycling|tour de france|paralymp|games|ski"),
     ("music", r"music|compos|opera|song|singer|violin|verdi|puccini|sibelius|mozart|orchestra|choir"),
@@ -79,11 +83,13 @@ def fields(ps):
     return r
 def boxes(y, lang):
     r = collections.OrderedDict()
-    for b in re.split(r'<div class="box">', open(f"{SRC}/ecb_{y}_{lang}.html", encoding="utf-8").read())[1:]:
+    # The box of a joint issue has an id too.
+    for b in re.split(r'<div class="box"[^>]*>', open(f"{SRC}/ecb_{y}_{lang}.html", encoding="utf-8").read())[1:]:
+        assert len(re.findall("<h3", b)) < 2, f"two coins in one box: {y} {lang}"
         m = re.search(r"<h3[^>]*>(.*?)</h3>(.*)", b, re.S)
         if m:
             imgs = tuple(sorted(set(re.findall(r'src="(comm_[^"]+)"', b))))
-            r[imgs] = (clean(m[1]), fields([clean(p) for p in re.findall(r"<p[^>]*>(.*?)</p>", m[2], re.S)]))
+            r[imgs] = (clean(m[1]), fields([clean(p) for p in re.findall(r"<p(?:\s[^>]*)?>(.*?)</p>", m[2], re.S)]))
     return r
 
 coins, seen, pictures = [], set(), {}
@@ -99,11 +105,11 @@ for y in range(2004, 2027):
         s = es.get(imgs, ("", {}))[1]
         if len(imgs) > 1:
             assert y in JOINT, (y, country)
-            ccs = {CC[country]}
+            ccs = set()
             for i in imgs:
                 m = re.match(r"(?:joint_comm_\d+_)?([A-Za-z_]+?)1?\.jpg$", i.split("/")[-1])
                 if m and m[1] in CC: ccs.add(CC[m[1]])
-            targets = sorted(ccs | set(JOINT_EXTRA.get(y, [])))
+            targets = sorted(ccs | set(JOINT_EXTRA.get(y, {})))
         else: targets = [CC[country]]
         title = e.get("title")
         if not title:
@@ -115,9 +121,12 @@ for y in range(2004, 2027):
         def picture(cc):
             if len(imgs) == 1: return imgs[0]
             own = [i for i in imgs if (m := re.match(r"(?:joint_comm_\d+_)?([A-Za-z_]+?)1?\.jpg$", i.split("/")[-1])) and CC.get(m[1]) == cc]
-            return own[0] if own else next((i for i in imgs if "0445-23r" in i), None) if cc == "DE" else None
+            return own[0] if own else JOINT_EXTRA.get(y, {}).get(cc)
+        name = slug(title)
+        if len(imgs) > 1: name = JOINT_ID[y]
+        elif name == JOINT_ID.get(y): name += "-2"
         for cc in targets:
-            add(dict(pic=picture(cc), id=f"c-{y}-{cc.lower()}-{slug(title)}", cc=cc, year=y, kind="joint" if len(imgs) > 1 else "comm", es=s.get("title"), en=title,
+            add(dict(pic=picture(cc), id=f"c-{y}-{cc.lower()}-{name}", cc=cc, year=y, kind="joint" if len(imgs) > 1 else "comm", es=s.get("title"), en=title,
                      descEs=s.get("desc"), descEn=e.get("desc"), mintage=vol, dateEs=s.get("date"), dateEn=e.get("date"),
                      mints=MINTS.get(cc), motif="flag" if len(imgs) > 1 else motif(title, e.get("desc", ""))))
         if len(imgs) > 1: print("joint", y, len(targets), targets)

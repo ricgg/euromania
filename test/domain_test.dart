@@ -20,6 +20,22 @@ void main() {
     expect({for (final y in [2007, 2009, 2012, 2015, 2022]) y: coins.where((c) => c.kind == 'joint' && c.year == y).length}, {2007: 13, 2009: 16, 2012: 18, 2015: 19, 2022: 19});
   });
 
+  test('joint issues have their own title and do not hide the coin before them', () {
+    const old = {2007: 'portuguese-presidency-of-the-european-union', 2009: 'federal-state-of-saarland', 2012: 'burgos-cathedral-unesco-world-heritage-series', 2015: '200th-anniversary-of-the-birth-of-ludovit-stur', 2022: '200-years-from-the-first-greek-constitution'};
+    const joint = {2007: ('Tratado de Roma', 'Treaty of Rome'), 2009: ('Unión Económica y Monetaria', 'Economic and Monetary Union'), 2012: ('Diez años de billetes y monedas en euros', 'Ten years of the euro'), 2015: ('bandera de la UE', 'EU flag'), 2022: ('programa Erasmus', 'Erasmus programme')};
+    const own = {2007: ('PT', 'Presidencia portuguesa', 'Portuguese Presidency', 2000000), 2009: ('DE', 'Sarre', 'Saarland', 30000000), 2012: ('ES', 'Catedral de Burgos', 'Burgos Cathedral', 8000000), 2015: ('SK', 'Štúr', 'Štúr', 1000000), 2022: ('GR', 'Constitución griega', 'Greek Constitution', 750000)};
+    for (final y in joint.keys) {
+      for (final c in coins.where((c) => c.kind == 'joint' && c.year == y)) {
+        expect(c.es, contains(joint[y]!.$1), reason: c.id); expect(c.en, contains(joint[y]!.$2), reason: c.id);
+        // Collections, backups and pictures already name them so: another id would lose those coins.
+        expect(c.id, 'c-$y-${c.cc.toLowerCase()}-${old[y]}');
+      }
+      final (cc, es, en, mintage) = own[y]!;
+      final c = coins.singleWhere((c) => c.id == 'c-$y-${cc.toLowerCase()}-${old[y]}-2');
+      expect((c.cc, c.year, c.kind, c.mintage), (cc, y, 'comm', mintage)); expect(c.es, contains(es)); expect(c.en, contains(en)); expect(c.descEs, isNotEmpty);
+    }
+  });
+
   test('one German mint fills the design but only one of the five mint gaps', () {
     final owned = {Piece(german, 'D').key: 1};
     final a = Progress.of(slotsOf([german], CountBy.design), owned), b = Progress.of(slotsOf([german], CountBy.yearAndMint), owned);
